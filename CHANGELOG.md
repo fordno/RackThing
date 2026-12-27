@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.10.0 (2026-12-26)
+- **Low memory mode** (Browser tab, on by default): Chromium no longer keeps the previous site in memory after a
+  switch, runs sites in one shared process, and uses its low-end device mode
+- **Compressed swap in RAM** (zram, 256 MB by default, `crm-zram.service`): on Home Assistant the Car Thing was
+  down to 50 MB free with no swap and the kernel's memory reclaimer at 73% CPU
+- Fix (upstream): the kiosk passed `--disable-features` twice, and Chromium only honours the last one; merged
+- The backlight script checks the display once a second instead of 5 times (each check starts three programs).
+  Patches `setup_backlight.sh` too
+
 ## 1.9.0 (2026-12-26)
 - Fix (upstream): the buttons and knob also reached the web page as keypresses, so the top buttons typed digits
   into text boxes and the knob press (Enter) could click links, opening a stray window that flashed portrait

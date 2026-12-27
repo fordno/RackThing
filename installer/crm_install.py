@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""carthing-rack-monitor installer (v1.9.0)
+"""carthing-rack-monitor installer (v1.10.0)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -18,6 +18,8 @@ Patches superbird-debian-kiosk v2.0 so that:
   - Buttons and knob go only to the kiosk, not also to the web page as keypresses (setting to allow both)
   - Button events are handled as fast as they arrive (the stock loop paused 0.1 s per event)
   - Chromium gets a small disk cache (the stock kiosk turns it off), so switching sites is faster
+  - Low memory mode for the Car Thing's 490 MB: Chromium keeps fewer pages and processes in memory, and
+    compressed swap in RAM (zram) stops the system thrashing on heavy sites
   - No extra packages (no xdotool); talks to Chromium DevTools with the Python standard library
 
 Run it on both devices:
@@ -49,7 +51,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.9.0'
+VERSION = '1.10.0'
 MARKER = f'# carthing-rack-monitor {VERSION}'
 MARKER_PREFIX = '# carthing-rack-monitor '
 STOCK_SUFFIX = '.crm-stock'
@@ -60,6 +62,7 @@ STOCK_SHA256 = {
     'page_renderer.py': 'b0b37f11f392603ab3515c07f087dd7592b4f76ce6b4a1585a40daf76ec44668',
     'config_schema.py': 'b0ffd7e0c3c1ac88324f0f9b307b4012f0db01b30960757cc799b008cc524c4e',
     'mod_chromium.py': '80a5672353c6e9277f54bd0617f0550e06924d1ad1c616fcd816bc20aca1a841',
+    'setup_backlight.sh': 'bebc4f72980f13215991ed01cf1fb123c0948e48437acabc65bb94777b8005b9',
 }
 # backups other tools or the earlier 0.1 patches may have left behind
 OTHER_BACKUPS = ['.orig', '.bak', '.v1', '.v2', '.v2b', '.v3']
@@ -315,6 +318,26 @@ def patch_config_schema(src: str) -> str:
                     "min": 0,
                     "max": 128,
                     "step": 16
+                }
+            },
+            {
+                "name": "low_memory",
+                "label": "Low memory mode",
+                "tooltip": "For the Car Thing's 490 MB: Chromium doesn't keep the previous site in memory (Back reloads it), runs sites in one shared process, and uses its low-end device mode. Takes effect when the kiosk restarts",
+                "default": True,
+                "type": "bool"
+            },
+            {
+                "name": "swap_mb",
+                "label": "Compressed swap in RAM (MB)",
+                "tooltip": "zram: memory pages the system can squeeze to about a third of their size instead of thrashing the storage. 0 turns it off. Takes effect after a reboot",
+                "default": 256,
+                "type": "int",
+                "variant": "slider",
+                "validation": {
+                    "min": 0,
+                    "max": 384,
+                    "step": 64
                 }
             },
             {
@@ -1324,6 +1347,33 @@ def patch_mod_buttons(src: str) -> str:
     return src
 
 
+CHROMIUM_HELPER = """
+
+def crm_chromium_args(args: list, low_memory: bool) -> list:
+    \"\"\"carthing-rack-monitor: Chromium honours only the last --disable-features, and the kiosk passes two,
+    so merge them into one; in low memory mode add the flags that keep fewer pages and processes in memory\"\"\"
+    features, kept = [], []
+    for arg in args:
+        if arg.startswith('--disable-features='):
+            features += [f for f in arg.split('=', 1)[1].split(',') if f]
+        else:
+            kept.append(arg)
+    if low_memory:
+        features.append('BackForwardCache')  # don't keep the previous site in memory after switching
+        kept += ['--enable-low-end-device-mode', '--disable-site-isolation-trials', '--renderer-process-limit=2']
+    if features:
+        kept.append('--disable-features=' + ','.join(dict.fromkeys(features)))
+    return kept
+"""
+
+
+def patch_setup_backlight(src: str) -> str:
+    first = src.index('\n') + 1
+    src = src[:first] + MARKER + '\n' + src[first:]
+    # checking the display state 5 times a second launches xset+grep+awk each time; once a second is enough
+    return sub(src, 'CHECK_TIME=0.2\n', 'CHECK_TIME=1  # carthing-rack-monitor: was 0.2\n', 'backlight poll')
+
+
 def patch_mod_chromium(src: str) -> str:
     first = src.index('\n') + 1
     src = src[:first] + MARKER + '\n' + src[first:]
@@ -1356,7 +1406,13 @@ def patch_mod_chromium(src: str) -> str:
                 f'--kiosk {chr_args}',
                 f'--app={url}',
             ]
+            try:
+                low_memory = bool(self.config.get('low_memory'))
+            except KeyError:
+                low_memory = False
+            chromium_args = crm_chromium_args(chromium_args, low_memory)
 """, 'chromium cache')
+    src = sub(src, "from mod_common import ModService\n", "from mod_common import ModService\n" + CHROMIUM_HELPER, 'chromium helper')
     return src
 
 
@@ -1365,6 +1421,7 @@ PATCHES = {
     'page_renderer.py': patch_page_renderer,
     'mod_buttons.py': patch_mod_buttons,
     'mod_chromium.py': patch_mod_chromium,
+    'setup_backlight.sh': patch_setup_backlight,
 }
 
 
@@ -1567,6 +1624,8 @@ def install_files(folder: str, on_carthing: bool, check: bool, force: bool, rest
         if on_carthing:
             for note in migrate_config(True, renderer_was_landscape):
                 print(f'  config: would {note}')
+            if folder == CARTHING_DIR:
+                install_zram(True)
             if autofix:
                 print('  auto re-apply: would set up (re-applies after kiosk updates, checked at every boot)')
         print('Check only, nothing changed.')
@@ -1574,7 +1633,7 @@ def install_files(folder: str, on_carthing: bool, check: bool, force: bool, rest
 
     # compile every new file before replacing any, so a failure leaves everything as it was
     for name, (path, stock, new, changed) in plan.items():
-        if not changed:
+        if not changed or not name.endswith('.py'):
             continue
         tmp = path + '.crm-new.py'
         with open(tmp, 'w', encoding='utf-8') as f:
@@ -1592,6 +1651,8 @@ def install_files(folder: str, on_carthing: bool, check: bool, force: bool, rest
     if on_carthing:
         for note in migrate_config(False, renderer_was_landscape):
             print(f'  config: {note}')
+        if folder == CARTHING_DIR:
+            install_zram(False)
         if autofix:
             install_autofix(True)
         if restart:
@@ -1623,6 +1684,7 @@ def uninstall_files(folder: str, on_carthing: bool, check: bool) -> int:
         restored += 1
     if on_carthing:
         remove_autofix(check)
+        remove_zram(check)
     if on_carthing and restored:
         if os.path.exists(CONFIG_JSON + '.crm-backup'):
             print(f'  your settings from before install are saved in {CONFIG_JSON}.crm-backup')
@@ -1819,6 +1881,117 @@ def remove_autofix(check: bool):
             os.remove(os.path.join(UNIT_DIR, name))
         systemctl('daemon-reload')
     shutil.rmtree(PERSIST_DIR, ignore_errors=True)
+
+
+ZRAM_SCRIPT_PATH = '/usr/local/sbin/crm-zram'
+ZRAM_UNIT = 'crm-zram.service'
+ZRAM_SCRIPT = """#!/usr/bin/python3
+# carthing-rack-monitor: compressed swap in RAM (zram). Size from "swap_mb" in /etc/kiosk/config.json.
+import json, os, subprocess, sys
+
+DEV, SYS = '/dev/zram0', '/sys/block/zram0'
+
+
+def write(name, value):
+    with open(os.path.join(SYS, name), 'w') as f:
+        f.write(str(value))
+
+
+def active():
+    with open('/proc/swaps') as f:
+        return any(line.split()[0] == DEV for line in f.read().splitlines()[1:] if line.strip())
+
+
+def stop():
+    if os.path.exists(SYS) and active():
+        subprocess.run(['swapoff', DEV], check=False)
+    if os.path.exists(SYS):
+        try:
+            write('reset', 1)
+        except OSError:
+            pass
+
+
+def start():
+    try:
+        with open('/etc/kiosk/config.json') as f:
+            size_mb = int(json.load(f).get('swap_mb', 256))
+    except (OSError, ValueError, TypeError):
+        size_mb = 256
+    if size_mb <= 0:
+        stop()
+        print('zram: off (swap_mb is 0)')
+        return
+    subprocess.run(['modprobe', 'zram'], check=False)
+    if not os.path.exists(SYS):
+        print('zram: not available in this kernel')
+        return
+    if active():
+        print('zram: already on')
+        return
+    stop()
+    try:
+        with open(os.path.join(SYS, 'comp_algorithm')) as f:
+            algorithms = f.read().replace('[', ' ').replace(']', ' ').split()
+        for algorithm in ('lz4', 'lzo-rle', 'lzo'):
+            if algorithm in algorithms:
+                write('comp_algorithm', algorithm)
+                break
+    except OSError:
+        pass
+    write('disksize', size_mb * 1024 * 1024)
+    subprocess.run(['mkswap', DEV], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(['swapon', '-p', '100', DEV], check=True)
+    for key, value in (('vm.swappiness', '100'), ('vm.page-cluster', '0')):
+        subprocess.run(['sysctl', '-q', '-w', f'{key}={value}'], check=False)
+    print(f'zram: {size_mb} MB of compressed swap on')
+
+
+if __name__ == '__main__':
+    stop() if sys.argv[1:] == ['stop'] else start()
+"""
+ZRAM_UNIT_TEXT = """[Unit]
+Description=carthing-rack-monitor: compressed swap in RAM (zram)
+Before=kiosk.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 /usr/local/sbin/crm-zram
+ExecStop=/usr/bin/python3 /usr/local/sbin/crm-zram stop
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+def install_zram(check: bool):
+    """Car Thing: compressed swap in RAM, sized from the Compressed swap setting"""
+    if check:
+        print('  zram: would set up compressed swap in RAM (crm-zram.service)')
+        return
+    os.makedirs(os.path.dirname(ZRAM_SCRIPT_PATH), exist_ok=True)
+    write_atomic(ZRAM_SCRIPT_PATH, ZRAM_SCRIPT)
+    os.chmod(ZRAM_SCRIPT_PATH, 0o755)
+    write_atomic(os.path.join(UNIT_DIR, ZRAM_UNIT), ZRAM_UNIT_TEXT)
+    systemctl('daemon-reload')
+    systemctl('enable', ZRAM_UNIT)
+    systemctl('restart', ZRAM_UNIT)
+    print('  zram: compressed swap in RAM on (size: Browser tab, Compressed swap in RAM)')
+
+
+def remove_zram(check: bool):
+    unit = os.path.join(UNIT_DIR, ZRAM_UNIT)
+    if not os.path.exists(unit) and not os.path.exists(ZRAM_SCRIPT_PATH):
+        return
+    print(f'  zram: {"would remove" if check else "removing"} compressed swap')
+    if check:
+        return
+    systemctl('disable', '--now', ZRAM_UNIT)
+    for path in (unit, ZRAM_SCRIPT_PATH):
+        if os.path.exists(path):
+            os.remove(path)
+    systemctl('daemon-reload')
 
 
 def kiosk_is_running() -> bool:

@@ -55,6 +55,7 @@ ssh superbird@fe80::<pi-address>%usb0
 | Browser DevTools link is missing, or its page is blank | The installer hides the link and removes the LAN forward. Run the Pi installer with `--keep-devtools`, then turn on **Browser → Show Browser DevTools link** |
 | Screen turns portrait after saving Allow Screen Sleep (or another Screen setting) | Upstream: the landscape image's rotation lives in its X config, which the kiosk rewrites from **Screen Rotation**. Set **Screen Rotation: Clockwise** and save. The installer (1.8+) does this on install |
 | Top buttons type digits into text boxes on a page, or the knob press clicks things on the page | Stock kiosk behaviour: the buttons also reach the page as keys. Fixed by the installer (1.9+); check **Browser → Also send buttons to the page** is off and restart the kiosk |
+| Heavy sites (Home Assistant) make the whole Car Thing lag | It's running out of memory: check with `free -m` (available near 50 MB, `kswapd0` busy in `top`). **Low memory mode** and **Compressed swap in RAM** (1.10+) help; a lighter dashboard made for the small screen helps more |
 | Switching sites is slow | Pages load on a slow CPU with software screen rotation. **Browser → Browser Cache (MB)** (1.9+) keeps pages you've visited, so the second visit is quicker |
 | Knob wheel shows hostnames instead of names | Names and icons are learned once each site has been on screen; open each site once |
 | Screen stays dim during the day | Check **Night Schedule** times on the Screen tab (24-hour HH:MM). Press a button to brighten it for 2 minutes |

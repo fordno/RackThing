@@ -93,6 +93,8 @@ build plate only, front face down. About 38 g and 1 h 15 min.
   - The buttons and knob only control the kiosk: the page no longer also gets them as keypresses
     (which typed digits into text boxes and made the knob press click links)
   - A small browser disk cache (the kiosk ships with none), so switching between sites is quicker
+  - **Low memory mode** for the Car Thing's 490 MB: compressed swap in RAM (zram) and leaner Chromium
+    settings, so heavy sites like Home Assistant don't make the whole device thrash
   - Nothing extra to install on the Car Thing: it uses Python's standard library only
 
 ## Install

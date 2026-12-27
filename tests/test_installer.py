@@ -26,7 +26,7 @@ def files(d): return {n: open(os.path.join(d, n)).read() for n in crm.PATCHES}
 # 1 fresh install, rerun, uninstall
 d = fresh(T + '/a')
 rc, out = run(crm.install_files, d, False, False, False); assert rc == 0, out
-rc, out = run(crm.install_files, d, False, False, False); assert rc == 0 and out.count('already up to date') == len(crm.PATCHES) == 4, out
+rc, out = run(crm.install_files, d, False, False, False); assert rc == 0 and out.count('already up to date') == len(crm.PATCHES) == 5, out
 rc, out = run(crm.uninstall_files, d, False, False); assert rc == 0
 assert all(open(os.path.join(d, n)).read() == open(os.path.join(UP, n)).read() for n in crm.PATCHES)
 mc = open(os.path.join(T, 'a', 'mod_chromium.py')).read()
@@ -174,3 +174,35 @@ open(crm.RULES_V4, 'w').write(RULES); run(crm.host_install, False, True, True)
 open(crm.RULES_V4, 'w').write(RULES); run(crm.reapply, crm.HOST_DIR, False); assert '9223' in open(crm.RULES_V4).read()
 rc, out = run(crm.host_uninstall, False); assert not os.path.exists(crm.UNIT_DIR + '/crm-forwards.path') and not os.path.exists(crm.PERSIST_DIR)
 print('9 host auto re-apply (path watch, after update, keep-devtools remembered, uninstall) OK')
+
+
+# 10 low memory: Chromium flags, zram script, zram service, backlight poll
+ns = {}
+exec(crm.CHROMIUM_HELPER, ns)
+args = ['--a', '--disable-features=OverlayScrollbar', '--b', '--disable-features=TranslateUI', '--app=http://x/']
+out = ns['crm_chromium_args'](args, False)
+assert out == ['--a', '--b', '--app=http://x/', '--disable-features=OverlayScrollbar,TranslateUI'], out
+out = ns['crm_chromium_args'](args, True)
+assert '--disable-features=OverlayScrollbar,TranslateUI,BackForwardCache' in out and '--enable-low-end-device-mode' in out
+assert '--disable-site-isolation-trials' in out and sum(a.startswith('--disable-features') for a in out) == 1
+d = fresh(T + '/h'); run(crm.install_files, d, False, False, False)
+bl = open(d + '/setup_backlight.sh').read()
+assert 'CHECK_TIME=1 ' in bl and 'CHECK_TIME=0.2' not in bl and bl.startswith('#!/bin/bash\n# carthing-rack-monitor')
+assert os.access(d + '/setup_backlight.sh', os.X_OK) == os.access(UP + '/setup_backlight.sh', os.X_OK), 'keeps the executable bit'
+# zram script against a fake sysfs
+zsys = T + '/zram0'; os.makedirs(zsys)
+open(zsys + '/comp_algorithm', 'w').write('lzo [lz4] deflate\n')
+cmds = []
+zns = {'__name__': 'crm_zram_test'}
+exec(crm.ZRAM_SCRIPT, zns)
+zns['SYS'] = zsys
+zns['subprocess'] = type('S', (), {'run': staticmethod(lambda c, **k: cmds.append(c)), 'DEVNULL': None})
+zns['start']()
+assert open(zsys + '/disksize').read() == str(256 * 1024 * 1024) and open(zsys + '/comp_algorithm').read() == 'lz4'
+assert ['swapon', '-p', '100', '/dev/zram0'] in cmds and ['sysctl', '-q', '-w', 'vm.swappiness=100'] in cmds
+# service install/remove
+crm.ZRAM_SCRIPT_PATH = T + '/sbin/crm-zram'; ran.clear()
+rc, out = run(crm.install_zram, False); assert os.access(crm.ZRAM_SCRIPT_PATH, os.X_OK) and os.path.exists(crm.UNIT_DIR + '/crm-zram.service')
+assert ('enable', 'crm-zram.service') in ran and ('restart', 'crm-zram.service') in ran and 'Before=kiosk.service' in open(crm.UNIT_DIR + '/crm-zram.service').read()
+rc, out = run(crm.remove_zram, False); assert not os.path.exists(crm.ZRAM_SCRIPT_PATH) and ('disable', '--now', 'crm-zram.service') in ran
+print('10 low memory (merged Chromium flags, low-end flags, zram script + service, backlight poll) OK')
