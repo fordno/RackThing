@@ -1,0 +1,111 @@
+"""Installer scenarios: fresh, over 0.1, over 1.3.1, unknown file, compile failure, uninstall, host mode"""
+import importlib.util, io, os, shutil, subprocess, sys, contextlib, json
+UP = sys.argv[1]           # upstream scripts folder
+NEW = sys.argv[2]          # crm_install.py under test
+OLD = sys.argv[3]          # crm_install.py 1.3.1
+OLDP = sys.argv[4]         # folder with the 0.1 patch scripts
+
+def load(path, name):
+    spec = importlib.util.spec_from_file_location(name, path); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
+crm = load(NEW, 'crm'); old = load(OLD, 'crm_old')
+crm.restart_kiosk = lambda check: None; old.restart_kiosk = lambda check: None
+
+import tempfile
+T = tempfile.mkdtemp(prefix='crm-test-')
+
+def fresh(d):
+    shutil.rmtree(d, ignore_errors=True); shutil.copytree(UP, d); return d
+def run(fn, *a):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf): rc = fn(*a)
+    return rc, buf.getvalue()
+def files(d): return {n: open(os.path.join(d, n)).read() for n in crm.PATCHES}
+
+# 1 fresh install, rerun, uninstall
+d = fresh(T + '/a')
+rc, out = run(crm.install_files, d, False, False, False); assert rc == 0, out
+rc, out = run(crm.install_files, d, False, False, False); assert rc == 0 and out.count('already up to date') == 3, out
+rc, out = run(crm.uninstall_files, d, False, False); assert rc == 0
+assert all(open(os.path.join(d, n)).read() == open(os.path.join(UP, n)).read() for n in crm.PATCHES)
+print('1 fresh / rerun / uninstall OK')
+
+# 2 over the 0.1 patches
+d = fresh(T + '/b'); B = os.path.join(d, 'mod_buttons.py')
+for s in ['01_buttons_browser.py', '02_back_button_tabs.py']: subprocess.run([sys.executable, f'{OLDP}/{s}', B], check=True, capture_output=True)
+subprocess.run(['sh', f'{OLDP}/03_unassign_knob.sh', B], check=True, capture_output=True)
+for s in ['04_site_buttons.py', '05_site_buttons_navigate.py']: subprocess.run([sys.executable, f'{OLDP}/{s}', B], check=True, capture_output=True)
+subprocess.run(['sh', f'{OLDP}/06_landscape_viewer.sh', os.path.join(d, 'page_renderer.py')], check=True, capture_output=True)
+rc, out = run(crm.install_files, d, False, False, False); assert rc == 0 and '0.1 patches' in out and '0.1 viewer patch' in out, out
+print('2 over 0.1 OK')
+
+# 3 over 1.3.1
+d = fresh(T + '/c')
+rc, out = run(old.install, d, False, False); assert rc == 0, out
+rc, out = run(crm.install_files, d, False, False, False); assert rc == 0 and 'carthing-rack-monitor 1.3.1' in out, out
+assert all(crm.MARKER in t for t in files(d).values())
+print('3 upgrade from 1.3.1 OK')
+
+# 4 a kiosk update changed the file -> refuse, --force replaces
+d = fresh(T + '/d'); run(crm.install_files, d, False, False, False)
+mb = os.path.join(d, 'mod_buttons.py'); newer = open(os.path.join(UP, 'mod_buttons.py')).read() + '\n# upstream v2.1 change\n'
+open(mb, 'w').write(newer)
+before = files(d)
+rc, out = run(crm.install_files, d, False, False, False); assert rc == 1 and 'changed by something else' in out, out
+assert files(d) == before, 'nothing written'
+rc, out = run(crm.uninstall_files, d, False, False); assert 'left as is' in out and open(mb).read() == newer
+rc, out = run(crm.install_files, d, False, False, True); assert rc == 0 and crm.MARKER in open(mb).read()
+print('4 unknown file refused, --force works, uninstall leaves it OK')
+
+# 5 compile failure -> nothing replaced
+d = fresh(T + '/e'); before = files(d)
+real = crm.PATCHES['mod_buttons.py']; crm.PATCHES['mod_buttons.py'] = lambda src: real(src) + '\ndef broken(:\n'
+rc, out = run(crm.install_files, d, False, False, False); crm.PATCHES['mod_buttons.py'] = real
+assert rc == 1 and 'does not compile' in out and files(d) == before, out
+assert not [f for f in os.listdir(d) if f.endswith(('.crm-tmp', '.crm-new.py'))]
+print('5 compile failure leaves everything untouched OK')
+
+# 6 Car Thing migration (URL in HA box, 0.1 viewer, brightness 256)
+d = fresh(T + '/f'); subprocess.run(['sh', f'{OLDP}/06_landscape_viewer.sh', os.path.join(d, 'page_renderer.py')], check=True, capture_output=True)
+os.makedirs(T + '/etc', exist_ok=True); crm.CONFIG_JSON = T + '/etc/config.json'
+json.dump({'room_scene_1': 'http://a/', 'room_scene_2': 'scene.x', 'screen_brightness': 256}, open(crm.CONFIG_JSON, 'w'))
+open(T + '/etc/config.sh', 'w').write('BRIGHTNESS="0"\n')
+crm.subprocess.run = (lambda real_run: (lambda cmd, *a, **k: None if cmd[:2] == ['systemctl', 'restart'] else real_run(cmd, *a, **k)))(subprocess.run)
+rc, out = run(crm.install_files, d, True, False, False); assert rc == 0, out
+cfg = json.load(open(crm.CONFIG_JSON))
+assert cfg['site_button_1'] == 'http://a/' and cfg['room_scene_1'] == '' and cfg['room_scene_2'] == 'scene.x' and cfg['viewer_orientation'] == 'landscape' and cfg['screen_brightness'] == 255, cfg
+assert open(T + '/etc/config.sh').read() == 'BRIGHTNESS="1"\n'
+print('6 Car Thing settings migration OK')
+
+# 7 host mode
+H = T + '/host'; shutil.rmtree(H, ignore_errors=True); os.makedirs(H + '/etc')
+crm.RULES_V4 = H + '/etc/rules.v4'; crm.HOST_DIR = H + '/repo/files/data/scripts'; crm.HOST_REPO = H + '/repo'
+shutil.copytree(UP, crm.HOST_DIR); run(old.install, crm.HOST_DIR, False, False)   # what 1.3.1 did to /repo
+RULES = """*filter
+:INPUT ACCEPT [0:0]
+:FORWARD ACCEPT [0:0]
+:OUTPUT ACCEPT [0:0]
+-A FORWARD -d 192.168.7.2/32 -p tcp -m tcp --dport 22 -m state --state NEW,RELATED,ESTABLISHED -j ACCEPT
+-A FORWARD -d 192.168.7.2/32 -p tcp -m tcp --dport 9223 -m state --state NEW,RELATED,ESTABLISHED -j ACCEPT
+COMMIT
+*nat
+:PREROUTING ACCEPT [0:0]
+:POSTROUTING ACCEPT [0:0]
+-A PREROUTING -i wlan0 -p tcp -m tcp --dport 2022 -j DNAT --to-destination 192.168.7.2:22
+-A PREROUTING -i wlan0 -p tcp -m tcp --dport 9223 -j DNAT --to-destination 192.168.7.2:9223
+-A PREROUTING -i wlan0 -p tcp -m tcp --dport 80 -j DNAT --to-destination 192.168.7.2:80
+-A POSTROUTING -s 192.168.7.0/24 -j MASQUERADE
+COMMIT
+"""
+open(crm.RULES_V4, 'w').write(RULES); loaded = []
+crm.apply_rules = lambda: loaded.append(open(crm.RULES_V4).read())
+rc, out = run(crm.host_install, True, False); assert open(crm.RULES_V4).read() == RULES and not loaded, 'check changes nothing'
+rc, out = run(crm.host_install, False, False); assert rc == 0, out
+new = open(crm.RULES_V4).read()
+assert 'wlan0' not in new and new.count('! -i usb0') == 2 and '9223' not in new and '--dport 22 ' in new and 'MASQUERADE' in new and loaded, new
+assert all(open(os.path.join(crm.HOST_DIR, n)).read() == open(os.path.join(UP, n)).read() for n in crm.PATCHES), 'repo restored'
+assert not [f for f in os.listdir(crm.HOST_DIR) if f.endswith('.crm-stock')]
+rc, out = run(crm.host_install, False, False); assert 'already set' in out
+rc, out = run(crm.host_uninstall, False); assert open(crm.RULES_V4).read() == RULES
+open(crm.RULES_V4, 'w').write(RULES); os.remove(crm.RULES_V4 + '.crm-backup')
+rc, out = run(crm.host_install, False, True); new = open(crm.RULES_V4).read(); assert '9223' in new and 'wlan0' not in new
+print('7 host mode (forwards, DevTools removal, --keep-devtools, /repo cleanup, uninstall) OK')
