@@ -3,7 +3,7 @@
 Run `rackthing_install.py` on both devices; it works out which one it's on.
 See the main [README](../README.md#install) for how to copy and run it.
 
-- **Car Thing:** changes three files of [superbird-debian-kiosk](https://github.com/bishopdynamics/superbird-debian-kiosk)
+- **Car Thing:** changes five files of [superbird-debian-kiosk](https://github.com/bishopdynamics/superbird-debian-kiosk)
   **v2.0 / v2.0.1** (`config_schema.py`, `page_renderer.py`, `mod_buttons.py`, `mod_chromium.py`, `setup_backlight.sh`), adds a
   compressed swap service, and restarts the kiosk.
 - **Host Pi:** edits `/etc/iptables/rules.v4` (backup in `rules.v4.crm-backup`):
@@ -32,7 +32,7 @@ See the main [README](../README.md#install) for how to copy and run it.
 | Buttons and knob | Claimed by the kiosk (exclusive access), so they no longer also reach the page as keypresses: the stock kiosk let the top buttons type digits into text boxes and the knob press click links. **Browser → Also send buttons to the page** brings the stock behaviour back |
 | Button handling | Events are handled as fast as they arrive. The stock loop paused 0.1 s after every event and also queued key releases and sync markers, so a fast knob spin built up a backlog that kept going after the knob stopped |
 | Browser, **Browser Cache (MB)** | 64 MB by default in `/var/cache/crm-chromium` (the stock kiosk runs Chromium with no disk cache, so every site switch downloads everything again). 0 turns it off. Takes effect when the kiosk restarts |
-| Browser, **Low memory mode** | On by default. Chromium stops keeping the previous site in memory after a switch (Back reloads it), runs sites in one shared process instead of one per site, and uses its low-end device mode. Also fixes a stock bug: the kiosk passed `--disable-features` twice and Chromium only honours the last one |
+| Browser, **Low memory mode** | On by default. Chromium stops keeping the previous site in memory after a switch (Back reloads it), runs sites in at most two page processes instead of one per site, and uses its low-end device mode. Also fixes a stock bug: the kiosk passed `--disable-features` twice and Chromium only honours the last one |
 | Browser, **Compressed swap in RAM (MB)** | 256 by default: `crm-zram.service` sets up zram, so memory pressure squeezes pages in RAM instead of thrashing the storage (on Home Assistant the stock kiosk dropped to 50 MB free with the kernel's memory reclaimer at 73% CPU). 0 turns it off. Takes effect after a reboot |
 | Backlight script | Checks the display state once a second instead of 5 times (each check starts three programs); wake-up after screen sleep can take up to a second |
 | Screen, **Screen Rotation** | Hint added: on the landscape image choose Clockwise. On install, a landscape image with Screen Rotation still on None is switched to Clockwise, because the kiosk rewrites its X config from this setting whenever a Screen setting is saved, and None turns the screen portrait |

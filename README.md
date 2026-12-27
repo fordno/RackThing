@@ -25,11 +25,11 @@ The knob wheel, drawn over whatever page is showing (test render):
 
 | Folder | Contents |
 |---|---|
+| [`installer/`](installer/) | The installer: one script that adds everything under [Software stack](#software-stack), and removes it again |
 | [`docs/flashing.md`](docs/flashing.md) | Backing up and flashing the Car Thing with the kiosk image |
 | [`docs/host-setup.md`](docs/host-setup.md) | Setting up the Pi Zero 2 W host (Bullseye), Wi-Fi, Ethernet HAT |
 | [`docs/troubleshooting.md`](docs/troubleshooting.md) | Every problem hit along the way and its fix |
 | [`tests/`](tests/) | Installer and kiosk tests against the real upstream kiosk code |
-| [`installer/`](installer/) | One script that adds the site buttons, back button and viewer setting to the kiosk (and removes them) |
 
 ## Get the faceplate
 
@@ -39,6 +39,8 @@ The print files (STEP, STL and a Bambu print profile) are on:
 - **MakerWorld:** _link coming soon_ <!-- MAKERWORLD_LINK -->
 
 ## Hardware
+
+**Parts**
 
 - Spotify Car Thing
 - Raspberry Pi Zero 2 W
@@ -51,7 +53,8 @@ The print files (STEP, STL and a Bambu print profile) are on:
   (into the Pi's USB port, not PWR IN)
 - 5V 2.5A micro USB power supply for the Pi
 - 10" rack (designed and tested in a DeskPi RackMate T1 Plus)
-- Tools: a soldering iron for the inserts, ideally with an M2.5 heat-set tip (about 230 °C in PLA+)
+
+**Tools:** a soldering iron for the inserts, ideally with an M2.5 heat-set tip (about 230 °C in PLA+)
 
 ## The faceplate
 
@@ -103,10 +106,14 @@ build plate only, front face down. About 38 g and 1 h 15 min.
 
 ## Install
 
-You need a Car Thing running superbird-debian-kiosk **v2.0** and its host Pi already set up
-(see [`docs/`](docs/)). Run the installer on **both** devices. It works out which one it's on:
+Before you start, you need:
 
-- **Car Thing:** adds the features below to the kiosk and restarts it.
+1. The Car Thing flashed with superbird-debian-kiosk **v2.0**: [docs/flashing.md](docs/flashing.md)
+2. The host Pi set up and the Car Thing plugged into it: [docs/host-setup.md](docs/host-setup.md)
+
+Run the installer on **both** devices. It works out which one it's on:
+
+- **Car Thing:** adds the features listed under [Software stack](#software-stack) and restarts the kiosk.
 - **Host Pi:** fixes the port forwards so the web UI and Car Thing SSH also work over Ethernet
   (the kiosk's own setup only forwards Wi-Fi), and removes the LAN forward to Chromium DevTools
   (port 9223; keep it with `--keep-devtools`).
@@ -128,9 +135,9 @@ instead: `scp -J superbird@<host-ip> -r installer superbird@192.168.7.2:~/`, the
 `ssh -J superbird@<host-ip> -t superbird@192.168.7.2 "sudo python3 ~/installer/rackthing_install.py"`.
 `192.168.7.2` is the Car Thing's address on its USB link to the Pi.
 
-Then open `http://<host-ip>/` → **Kiosk Sites** tab, put a full URL in each button you want,
-and **Save**. On the **Screen** tab, set **Web Viewer Orientation** to **Landscape** if you
-flashed the landscape image.
+Then open `http://<host-ip>/` → **Kiosk Sites** tab, put a full URL (starting with `http://` or
+`https://`) in each button you want, and **Save**. If the screen viewer at the top of the config
+page shows a tall portrait box, set **Screen → Web Viewer Orientation** to **Landscape**.
 
 Other options: `--check` shows what it would do without changing anything, and `--uninstall`
 undoes it.
