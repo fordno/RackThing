@@ -323,7 +323,7 @@ def patch_config_schema(src: str) -> str:
             {
                 "name": "low_memory",
                 "label": "Low memory mode",
-                "tooltip": "For the Car Thing's 490 MB: Chromium doesn't keep the previous site in memory (Back reloads it), runs sites in one shared process, and uses its low-end device mode. Takes effect when the kiosk restarts",
+                "tooltip": "For the Car Thing's 490 MB: Chromium doesn't keep the previous site in memory (Back reloads it), runs sites in at most two page processes, and uses its low-end device mode. Takes effect when the kiosk restarts",
                 "default": True,
                 "type": "bool"
             },

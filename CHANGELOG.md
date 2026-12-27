@@ -2,7 +2,7 @@
 
 ## 1.10.0 (2026-12-26)
 - **Low memory mode** (Browser tab, on by default): Chromium no longer keeps the previous site in memory after a
-  switch, runs sites in one shared process, and uses its low-end device mode
+  switch, runs sites in at most two page processes, and uses its low-end device mode
 - **Compressed swap in RAM** (zram, 256 MB by default, `crm-zram.service`): on Home Assistant the Car Thing was
   down to 50 MB free with no swap and the kernel's memory reclaimer at 73% CPU
 - Fix (upstream): the kiosk passed `--disable-features` twice, and Chromium only honours the last one; merged
