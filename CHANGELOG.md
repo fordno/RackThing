@@ -1,8 +1,13 @@
 # Changelog
 
+## 1.13.1 (2026-12-27)
+- The config page's **Browser** tab is now **Home & Browser**, and the **Home page** choice moved there, right above
+  the URL box it can use (now **Home page URL**). The choices are **Status board** and **Custom URL (below)**
+- The **Home page URL** box is dimmed and read-only while the status board is the home page
+
 ## 1.13.0 (2026-12-27)
 - **The status board is the home page** by default: the kiosk starts on it, Button 5 (Home) opens it, and the
-  kiosk returns to it when idle. **Kiosk Sites → Home page → Browser URL** brings back the old behaviour
+  kiosk returns to it when idle. **Home page → Custom URL** brings back the old behaviour
 - The home page is left off the knob wheel, since Button 5 already goes there
 - If Chromium opens the board before the kiosk's web server is up at boot, it's loaded again a few seconds later
 - Saving the Browser URL or Home page on the config page goes to the home page right away

@@ -28,8 +28,9 @@ js = json.loads(configmod.Config.config_urlquery_to_json(urlencode(fields)))
 assert js['site_button_2'] == 'http://example.lan:3000/' and js['site_button_1'] == '' and js['viewer_orientation'] == 'landscape' and js['esc_action'] == 'browser'
 cfg.from_json(json.dumps(js))
 import re
-tabs = re.findall(r'class="tab_button"[^>]*>([^<]+)<', form)
-assert tabs == ['Browser', 'Kiosk Sites', 'Status Board', 'VNC Server', 'Screen', 'Home Assistant', 'Knob', 'Home Assistant Buttons'], tabs
+import html as _html
+tabs = [_html.unescape(t) for t in re.findall(r'class="tab_button"[^>]*>([^<]+)<', form)]
+assert tabs == ['Home & Browser', 'Kiosk Sites', 'Status Board', 'VNC Server', 'Screen', 'Home Assistant', 'Knob', 'Home Assistant Buttons'], tabs
 for want in ['status_check_1', 'status_check_12', 'status_interval', 'alert_banner', 'alert_after', 'alert_wake_night', 'health_warnings']:
     assert want in form, want
 assert 'Side Buttons' not in form and 'Site Buttons' not in form
@@ -460,10 +461,13 @@ assert data['total'] == 3 and data['checks'][0]['name'] == 'NAS'
 broken = json.loads(mod_webserver.WebServer.get_web_status_json(types.SimpleNamespace(buttons=None), None).text)
 assert broken['total'] == 0 and 'error' in broken
 html = pr.get_web_home(None).text; assert 'crm_display_health' in html and 'Open status board' in html
+assert 'Not used while Home page is the status board' in html, 'URL box dimmed while the board is home'
 print('status page + JSON OK')
 
 # ---------------- v1.13: the status board is the home page by default, and stays off the wheel ----------------
-assert 'home_page' in cfg.renderer.render_form() and 'Status board' in cfg.renderer.render_form()
+form = cfg.renderer.render_form()
+assert 'Home page URL' in form and 'Custom URL (below)' in form and 'Browser URL' not in form
+assert form.index('name="home_page"') < form.index('name="url"') < form.index('name="browser_scale"') < form.index('name="site_button_1"'), 'Home page sits right above the URL box, on the first tab'
 cfg.set('home_page', 'status')
 assert b.home_site() == 'http://localhost/status'
 assert mod_buttons.Buttons(cfg, log).current_home == 'http://localhost/status', 'starts on the board'

@@ -163,7 +163,7 @@ each update.
 - The kiosk's setup forwards Chromium DevTools to the LAN (port 9223), which lets anyone on your
   network control the kiosk browser. The installer removes that forward on the host and hides the
   config page's Browser DevTools link. To keep it: `--keep-devtools` on the host, and
-  **Browser → Show Browser DevTools link** on the config page.
+  **Home & Browser → Show Browser DevTools link** on the config page.
 - The config page (`http://<host-ip>/`) has no login: anyone on your network can change settings or
   reboot the Car Thing. That's how the kiosk ships. Keep it on a network you trust.
 - Change the default `superbird` passwords: Car Thing SSH and VNC.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""RackThing installer (v1.13.0)
+"""RackThing installer (v1.13.1)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -51,7 +51,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.13.0'
+VERSION = '1.13.1'
 MARKER = f'# rackthing {VERSION}'
 MARKER_PREFIXES = ('# rackthing ', '# carthing-rack-monitor ')  # the project's name before 1.11
 STOCK_SUFFIX = '.crm-stock'
@@ -117,22 +117,10 @@ SITE_CATEGORY = '''    {
         'label': 'Kiosk Sites',
         'description': 'Give each top button a site to show fullscreen in the kiosk. Empty buttons fall back to Home Assistant (Home Assistant Buttons tab)',
         'parameters': [
-            {
-                "name": "home_page",
-                "label": "Home page",
-                "tooltip": "What the kiosk starts on, what Button 5 (Home) opens, and where it returns when nobody has used it for a while. Status board: the built-in board (Status Board tab). Browser URL: the URL on the Browser tab. The home page is left off the knob wheel",
-                "default": "status",
-                "type": "select",
-                "variant": "dropdown",
-                "select_values": {
-                    "status": "Status board",
-                    "url": "Browser URL"
-                }
-            },
 ''' + ''.join(site_param(n, f'Button {n}') for n in '1234') + '''            {
                 "name": "button5_action",
                 "label": "Button 5 (far right)",
-                "tooltip": "Home: back to the home page (Home page above). Site: the Button 5 site below",
+                "tooltip": "Home: back to the home page (set on the Home & Browser tab). Site: the Button 5 site below",
                 "default": "home",
                 "type": "select",
                 "variant": "dropdown",
@@ -196,7 +184,7 @@ SITE_CATEGORY = '''    {
             {
                 "name": "home_return_minutes",
                 "label": "Return to home page after (minutes)",
-                "tooltip": "Go back to the home page (Home page above) after this many minutes with no button presses and no page changes. 0 turns it off",
+                "tooltip": "Go back to the home page (set on the Home & Browser tab) after this many minutes with no button presses and no page changes. 0 turns it off",
                 "default": 0,
                 "type": "int",
                 "variant": "slider",
@@ -225,7 +213,7 @@ def status_param(n: int) -> str:
 
 STATUS_CATEGORY = '''    {
         'label': 'Status Board',
-        'description': 'Each check is a tile on the status board, which is the home page unless Kiosk Sites says otherwise (put status in a site box to show it anywhere else). From another computer it is at /status on this page',
+        'description': 'Each check is a tile on the status board, which is the home page unless the Home & Browser tab says otherwise (put status in a site box to show it anywhere else). From another computer it is at /status on this page',
         'parameters': [
 ''' + ''.join(status_param(n) for n in range(1, 13)) + '''            {
                 "name": "status_interval",
@@ -370,10 +358,32 @@ def patch_config_schema(src: str) -> str:
                     "max": 255,
                     "step": 5
                 }''', 'schema brightness')
-    # Browser URL: only the home page when Kiosk Sites -> Home page says so
-    src = sub(src, '"tooltip": "URL to point the browser at",',
-              '"tooltip": "The home page when Kiosk Sites -> Home page is set to Browser URL (by default the status board is the home page)",',
-              'schema browser url tooltip')
+    # Browser tab -> Home & Browser: the Home page choice right above the URL it can use
+    src = sub(src, """        'label': 'Browser',
+        'description': 'Configure browser details',
+        'parameters': [
+            {
+                "name": "url",
+                "label": "Browser URL",
+                "tooltip": "URL to point the browser at",""", """        'label': 'Home & Browser',
+        'description': 'The home page is what the kiosk starts on, what Button 5 (Home) opens, and where it returns when nobody has used it for a while. It is left off the knob wheel',
+        'parameters': [
+            {
+                "name": "home_page",
+                "label": "Home page",
+                "tooltip": "Status board: the built-in board (checks on the Status Board tab). Custom URL: the Home page URL below",
+                "default": "status",
+                "type": "select",
+                "variant": "dropdown",
+                "select_values": {
+                    "status": "Status board",
+                    "url": "Custom URL (below)"
+                }
+            },
+            {
+                "name": "url",
+                "label": "Home page URL",
+                "tooltip": "Only used when Home page is set to Custom URL",""", 'schema home and browser tab')
     # Screen Rotation: the landscape image rotates in its own X config, which the kiosk overwrites from this setting
     src = sub(src, '"tooltip": "Rotate the screen 90deg CW or CCW, or upside-down",',
               '"tooltip": "Landscape image: choose Clockwise, or the screen turns portrait the next time a Screen setting is saved. Rotate the screen 90deg CW or CCW, or upside-down",',
@@ -518,6 +528,13 @@ HA_TOGGLE_METHOD = r'''    def crm_theme_default(self) -> str:
             'var a=document.createElement("a");a.href="/status";a.target="_blank";a.textContent="Open status board";'
             'a.style.color="var(--crm-accent,#3fb68b)";el.appendChild(a);}).catch(function(){});}'
             'load();setInterval(load,10000);})();</script>'
+            '<script>(function(){function init(){'
+            'var hp=document.querySelector(\'select[name="home_page"]\'),hu=document.querySelector(\'input[name="url"]\');'
+            'if(!hp||!hu){return;}'
+            'function sync(){var off=hp.value==="status";hu.readOnly=off;hu.style.opacity=off?"0.45":"";'
+            'hu.title=off?"Not used while Home page is the status board":"";}'
+            'hp.addEventListener("change",sync);sync();}'
+            'if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",init);}else{init();}})();</script>'
             '<script>(function(){'
             'var HA=["Home Assistant","Knob","Home Assistant Buttons"];'
             'var box=document.getElementById("crm_ha_toggle");'
@@ -855,7 +872,7 @@ BUTTON_METHODS = r'''
     # ---- RackThing: rack display features (home button, knob wheel, home return, night schedule) ----
 
     def home_site(self) -> str:
-        """The home page, which the kiosk starts on: the status board, unless Kiosk Sites -> Home page is the Browser URL"""
+        """The home page, which the kiosk starts on: the status board, unless Home & Browser -> Home page is Custom URL"""
         if self.cfg('home_page', 'status') == 'url':
             return str(self.cfg('url', '') or '').strip()
         return self.STATUS_URL
@@ -1941,7 +1958,7 @@ def patch_mod_webserver(src: str) -> str:
                 self.chromium.chromium_navigate(self.config.get('url'))
 """, """            if 'url' in changed_params or 'home_page' in changed_params:
                 self.log.info('Applying URL update without restarting chromium')
-                self.chromium.chromium_navigate(self.buttons.home_site())  # rackthing: the status board or the Browser URL
+                self.chromium.chromium_navigate(self.buttons.home_site())  # rackthing: the status board or the custom URL
 """, 'webserver home page')
     src = sub(src, "    def get_novnc_files(self, request: web.Request) -> web.Response:\n",
               WEBSERVER_METHODS + "    def get_novnc_files(self, request: web.Request) -> web.Response:\n", 'webserver handlers')
@@ -1951,7 +1968,7 @@ def patch_mod_webserver(src: str) -> str:
 CHROMIUM_HELPER = """
 
 def crm_home_url(config) -> str:
-    \"\"\"rackthing: the page the kiosk starts on: the status board, unless Kiosk Sites -> Home page is the Browser URL\"\"\"
+    \"\"\"rackthing: the page the kiosk starts on: the status board, unless Home & Browser -> Home page is Custom URL\"\"\"
     try:
         if config.get('home_page') == 'url':
             return config.get('url')
@@ -2624,7 +2641,7 @@ def install_zram(check: bool):
         systemctl('start', ZRAM_UNIT)
     else:
         subprocess.run(['/usr/bin/python3', ZRAM_SCRIPT_PATH], check=False)  # turn it on now; the service takes over at boot
-    print('  zram: compressed swap in RAM on (size: Browser tab, Compressed swap in RAM)')
+    print('  zram: compressed swap in RAM on (size: Home & Browser tab, Compressed swap in RAM)')
 
 
 BROWSER_CACHE = '/var/cache/crm-chromium'
