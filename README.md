@@ -31,11 +31,20 @@ RackThing's installer adds these to the [superbird-debian-kiosk](https://github.
 
 It also fixes several bugs in the stock kiosk. Full list: [installer/README.md](installer/README.md#what-it-adds).
 
-| Dark | Light |
-|---|---|
-| ![Config page, dark theme](docs/images/config-dark.png) | ![Config page, light theme](docs/images/config-light.png) |
+The status board on the Car Thing's screen, and the alert banner when a check fails (renders from the real
+code, with example hosts):
 
-The knob wheel, drawn over whatever page is showing (test render):
+| Status board | Alert banner |
+|---|---|
+| ![Status board: ten green tiles for hosts and services](docs/images/status-board.png) | ![Red alert banner reading "NAS is down" over the status board](docs/images/alert-banner.png) |
+
+The config page, in its dark and light themes:
+
+| Dark (Status Board tab) | Light (Home & Browser tab) |
+|---|---|
+| ![Config page, dark theme, Status Board tab](docs/images/config-dark.png) | ![Config page, light theme, Home & Browser tab](docs/images/config-light.png) |
+
+The knob wheel, drawn over whatever page is showing:
 
 ![Knob site wheel](docs/images/knob-wheel.png)
 
