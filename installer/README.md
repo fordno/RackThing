@@ -8,9 +8,11 @@ See the main [README](../README.md#install) for how to copy and run it.
 
 | Where | Change |
 |---|---|
-| Config page, new **Site Buttons** tab | **Button 1-4** and **Button 5 (recessed m)**: a full URL each. **Button next to knob**: Browser back or Home Assistant scene |
+| Config page, new **Kiosk Sites** tab | **Button 1-4** and **Button 5 (recessed m)**: a full URL each. **Button next to knob**: Browser back or Home Assistant scene |
+| Config page, under the tabs | **Show Home Assistant settings** switch: hides the Home Assistant, Knob and Home Assistant Buttons tabs. On by default only if a Home Assistant token is set; each browser remembers its choice |
+| Config page, tab order | Browser, Kiosk Sites, VNC Server, Screen, then the Home Assistant tabs. The original **Side Buttons** tab is renamed **Home Assistant Buttons** |
 | Config page, **Screen** tab | **Web Viewer Orientation**: Auto (follow Screen Rotation), Landscape or Portrait |
-| Top buttons | Load that button's site in the kiosk tab, fullscreen. A button with no site uses its Home Assistant setting (Side Buttons tab), as before |
+| Top buttons | Load that button's site in the kiosk tab, fullscreen. A button with no site uses its Home Assistant setting (Home Assistant Buttons tab), as before |
 | Button next to knob | Browser back: closes an extra tab if a link opened one, otherwise goes back one page |
 | Knob | Home Assistant light control if Home Assistant is set up, otherwise nothing |
 | Home Assistant | Skipped when no token is set, so the buttons still start |
@@ -28,7 +30,7 @@ using only the Python standard library, so nothing else needs installing.
 - Each patched file is compiled before it replaces the live one.
 - Running it again is safe. Running a newer version replaces the older one.
 - On the Car Thing it also moves any site URLs you had typed into the Home Assistant button boxes
-  over to the new Site Buttons fields (your old settings are kept in
+  over to the new Kiosk Sites fields (your old settings are kept in
   `/etc/kiosk/config.json.crm-backup`), then restarts the kiosk.
 
 ## Options

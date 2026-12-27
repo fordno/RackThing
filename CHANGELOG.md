@@ -1,8 +1,14 @@
 # Changelog
 
+## 1.1.0 (2026-12-26)
+- **Site Buttons** tab renamed **Kiosk Sites** and moved right after Browser; the original **Side Buttons**
+  tab renamed **Home Assistant Buttons**
+- **Show Home Assistant settings** switch under the config tabs hides the Home Assistant, Knob and
+  Home Assistant Buttons tabs (on by default only when a Home Assistant token is set)
+
 ## 1.0.0 (2026-12-26)
 - One installer (`installer/crm_install.py`) replaces the six 0.1 patch scripts
-- Config page: new **Site Buttons** tab (Button 1-4, Button 5/m, button-next-to-knob action) and a
+- Config page: new **Kiosk Sites** tab (Button 1-4, Button 5/m, button-next-to-knob action) and a
   **Web Viewer Orientation** setting on the Screen tab
 - Back button uses DevTools for history too, so xdotool is no longer needed
 - DevTools port is read from the kiosk's own Chromium settings, and the current site starts from the

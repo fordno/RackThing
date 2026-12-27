@@ -58,11 +58,12 @@ build plate only, front face down. About 38 g and 1 h 15 min.
   (`prep_host.sh`): USB networking, internet sharing for the Car Thing, port forwards,
   Host Maintenance Center
 - **This repo's installer** (see [`installer/`](installer/)):
-  - A **Site Buttons** tab on the config page: one URL per top button (1-4 and **m**), loaded
+  - A **Kiosk Sites** tab on the config page: one URL per top button (1-4 and **m**), loaded
     fullscreen in the kiosk tab
   - Back button closes an extra tab if one opened, otherwise steps back one page
     (or calls a Home Assistant scene, if you pick that)
   - **Web Viewer Orientation** setting, so the config page's screen viewer matches your screen
+  - A **Show Home Assistant settings** switch that hides the Home Assistant tabs when you don't use it
   - Home Assistant is optional: skipped without a token, and the knob and buttons work as before with one
   - Knob does nothing without Home Assistant (scrolling with it stutters without GPU acceleration;
     touch scrolling works well)
@@ -88,7 +89,7 @@ ssh -J superbird@<host-ip> -t superbird@192.168.7.2 "sudo python3 ~/installer/cr
 
 `192.168.7.2` is the Car Thing's address on its USB link to the Pi; `-J` hops through the Pi.
 
-Then open `http://<host-ip>/` → **Site Buttons** tab, put a full URL in each button you want,
+Then open `http://<host-ip>/` → **Kiosk Sites** tab, put a full URL in each button you want,
 and **Save**. On the **Screen** tab, set **Web Viewer Orientation** to **Landscape** if you
 flashed the landscape image.
 

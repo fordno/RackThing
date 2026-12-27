@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""carthing-rack-monitor installer (v1.0.0)
+"""carthing-rack-monitor installer (v1.1.0)
 
 Patches superbird-debian-kiosk v2.0 so that:
-  - Config page gets a "Site Buttons" tab: one URL per top button (1-4 and m)
+  - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
+    hides the Home Assistant tabs
   - Top buttons load their site fullscreen in the kiosk tab
   - The back button closes an extra tab if one opened, otherwise steps back one page
   - Web UI screen viewer follows a new "Web Viewer Orientation" setting
@@ -30,7 +31,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.0.0'
+VERSION = '1.1.0'
 MARKER = f'# carthing-rack-monitor {VERSION}'
 MARKER_PREFIX = '# carthing-rack-monitor '
 STOCK_SUFFIX = '.crm-stock'
@@ -72,7 +73,7 @@ def site_param(n: str, label: str) -> str:
     return f'''            {{
                 "name": "site_button_{n}",
                 "label": "{label}",
-                "tooltip": "Full URL (http:// or https://) to show when {label.lower()} is pressed. Leave empty to use the Home Assistant setting on the Side Buttons tab",
+                "tooltip": "Full URL (http:// or https://) to show when {label.lower()} is pressed. Leave empty to use the Home Assistant setting on the Home Assistant Buttons tab",
                 "default": "",
                 "type": "str"
             }},
@@ -80,8 +81,8 @@ def site_param(n: str, label: str) -> str:
 
 
 SITE_CATEGORY = '''    {
-        'label': 'Site Buttons',
-        'description': 'Give each top button a site to show fullscreen in the kiosk. Empty buttons fall back to Home Assistant (Side Buttons tab)',
+        'label': 'Kiosk Sites',
+        'description': 'Give each top button a site to show fullscreen in the kiosk. Empty buttons fall back to Home Assistant (Home Assistant Buttons tab)',
         'parameters': [
 ''' + ''.join(site_param(n, f'Button {n}') for n in '1234') + site_param('5', 'Button 5') .replace(
     '"label": "Button 5"', '"label": "Button 5 (recessed m)"') + '''            {
@@ -126,13 +127,14 @@ def patch_config_schema(src: str) -> str:
                 }
             },
 ''' + VIEWER_PARAM, 'schema screen tab')
-    # Site Buttons tab before HomeAssistant
+    # Kiosk Sites tab right after Browser (the Home Assistant tabs are already last)
     src = sub(src, '''    {
-        'label': 'HomeAssistant',''', SITE_CATEGORY + '''    {
-        'label': 'HomeAssistant',''', 'schema HA tab')
-    # say on the HA tab what it's for now
+        'label': 'VNC Server',''', SITE_CATEGORY + '''    {
+        'label': 'VNC Server',''', 'schema VNC tab')
+    # rename the original side-buttons tab so it doesn't read like "Kiosk Sites"
+    src = sub(src, "'label': 'Side Buttons',", "'label': 'Home Assistant Buttons',", 'schema side buttons label')
     src = sub(src, "'description': 'Assign a scene, automation, or script to buttons on side',",
-              "'description': 'Home Assistant scene, automation, or script per button (used when that button has no site on the Site Buttons tab)',",
+              "'description': 'Home Assistant scene, automation, or script per button (used when that button has no site on the Kiosk Sites tab)',",
               'schema side buttons')
     return src
 
@@ -140,6 +142,52 @@ def patch_config_schema(src: str) -> str:
 # ---------------------------------------------------------------------------------------------
 # page_renderer.py
 # ---------------------------------------------------------------------------------------------
+
+HA_TOGGLE_METHOD = r'''    def crm_add_ha_toggle(self, configform: str) -> str:
+        """carthing-rack-monitor: switch under the config tabs that hides the Home Assistant tabs.
+        Starts on when a Home Assistant token is set; each browser then remembers its own choice."""
+        try:
+            has_token = bool(str(self.config.get('ha_token') or '').strip())
+        except KeyError:
+            has_token = False
+        checked = ' checked' if has_token else ''
+        toggle = (
+            '<style>'
+            '#crm_ha_row{display:flex;align-items:center;gap:10px;margin:8px 0 12px 0;}'
+            '#crm_ha_row .crm_switch{position:relative;display:inline-block;width:42px;height:22px;flex:none;}'
+            '#crm_ha_row .crm_switch input{opacity:0;width:0;height:0;}'
+            '#crm_ha_row .crm_slider{position:absolute;cursor:pointer;inset:0;background:#666;border-radius:22px;transition:.2s;}'
+            '#crm_ha_row .crm_slider:before{content:"";position:absolute;height:16px;width:16px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s;}'
+            '#crm_ha_row input:checked + .crm_slider{background:#2e8b57;}'
+            '#crm_ha_row input:checked + .crm_slider:before{transform:translateX(20px);}'
+            '</style>'
+            '<div id="crm_ha_row">'
+            f'<label class="crm_switch"><input type="checkbox" id="crm_ha_toggle"{checked}><span class="crm_slider"></span></label>'
+            '<label for="crm_ha_toggle" style="cursor:pointer;">Show Home Assistant settings</label>'
+            '</div>'
+            '<script>(function(){'
+            'var HA=["HomeAssistant","Knob","Home Assistant Buttons"];'
+            'var box=document.getElementById("crm_ha_toggle");'
+            'function apply(show){'
+            'var btns=document.querySelectorAll(".tab_button");var moved=false;'
+            'btns.forEach(function(b){if(HA.indexOf(b.textContent.trim())<0){return;}'
+            'b.style.display=show?"":"none";'
+            'if(!show&&b.getAttribute("tab_state")==="active"){moved=true;}});'
+            'if(moved&&btns.length){btns[0].click();}}'
+            'var saved=null;try{saved=window.localStorage.getItem("crm_show_ha");}catch(e){}'
+            'if(saved!==null){box.checked=(saved==="1");}'
+            'apply(box.checked);'
+            'box.addEventListener("change",function(){'
+            'try{window.localStorage.setItem("crm_show_ha",box.checked?"1":"0");}catch(e){}'
+            'apply(box.checked);});'
+            '})();</script>'
+        )
+        anchor = '<div class="config_editor_tab_content">'
+        if anchor in configform:
+            return configform.replace(anchor, toggle + anchor, 1)
+        return toggle + configform
+'''
+
 
 def patch_page_renderer(src: str) -> str:
     src = sub(src, '"""\nWebserver Page Renderer\n"""\n', f'"""\nWebserver Page Renderer\n"""\n{MARKER}\n', 'renderer header')
@@ -168,6 +216,15 @@ def patch_page_renderer(src: str) -> str:
                                 text(name)
 
             doc.stag('br')""", 'renderer button titles')
+    # switch under the config tabs that hides/shows the Home Assistant tabs
+    src = sub(src, """        configform = self.config.renderer.render_form()
+""", """        configform = self.config.renderer.render_form()
+        configform = self.crm_add_ha_toggle(configform)
+""", 'renderer toggle call')
+    src = sub(src, """    # #### Request handlers
+""", HA_TOGGLE_METHOD + """
+    # #### Request handlers
+""", 'renderer toggle method')
     return src
 
 
@@ -453,7 +510,7 @@ def migrate_config(check: bool, renderer_was_landscape: bool):
         if old.startswith(('http://', 'https://')) and not cfg.get(f'site_button_{n}'):
             cfg[f'site_button_{n}'] = old
             cfg[f'room_scene_{n}'] = ''
-            notes.append(f'button {n}: moved {old} to Site Buttons')
+            notes.append(f'button {n}: moved {old} to Kiosk Sites')
     if renderer_was_landscape and 'viewer_orientation' not in cfg:
         cfg['viewer_orientation'] = 'landscape'
         notes.append('Web Viewer Orientation set to Landscape (matches the 0.1 viewer patch)')
@@ -555,7 +612,7 @@ def install(folder: str, on_carthing: bool, check: bool) -> int:
     else:
         print('  host copy updated. Before "Update to Latest" in the Host Maintenance Center, run:')
         print(f'    sudo git -C {HOST_REPO} stash      then run this installer again afterwards')
-    print('Done. Set sites on the config page, Site Buttons tab.')
+    print('Done. Set sites on the config page, Kiosk Sites tab.')
     return 0
 
 
