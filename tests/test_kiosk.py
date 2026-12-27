@@ -29,7 +29,9 @@ assert js['site_button_2'] == 'http://example.lan:3000/' and js['site_button_1']
 cfg.from_json(json.dumps(js))
 import re
 tabs = re.findall(r'class="tab_button"[^>]*>([^<]+)<', form)
-assert tabs == ['Browser', 'Kiosk Sites', 'VNC Server', 'Screen', 'Home Assistant', 'Knob', 'Home Assistant Buttons'], tabs
+assert tabs == ['Browser', 'Kiosk Sites', 'Status Board', 'VNC Server', 'Screen', 'Home Assistant', 'Knob', 'Home Assistant Buttons'], tabs
+for want in ['status_check_1', 'status_check_12', 'status_interval', 'alert_banner', 'alert_after', 'alert_wake_night', 'health_warnings']:
+    assert want in form, want
 assert 'Side Buttons' not in form and 'Site Buttons' not in form
 print('config schema + form OK, tab order', tabs)
 
@@ -105,6 +107,7 @@ mc = types.ModuleType('mod_chromium'); mc.Chromium = type('Chromium', (), {'crdp
 
 import mod_buttons
 cfg.set('url', 'http://home.lan/'); cfg.set('ha_token', '')
+cfg.set('health_warnings', False)  # the 5 s page probe would add calls to the counts below; tested on its own at the end
 b = mod_buttons.Buttons(cfg, log)
 assert b.current_home == 'http://home.lan/'
 # start(): no HA token -> skip HA, listener start stubbed
@@ -310,3 +313,150 @@ b2 = mod_buttons.Buttons(cfg, log); b2.crm_tick(BASE)
 assert open(cfg.config_script_file).read() == 'BRIGHTNESS="56"\n', 'day level restored after restart'
 cfg.set('night_mode', 'none')
 print('restart during night OK')
+
+# ---------------- v1.12: status board, alert banner, display health ----------------
+import subprocess as _sp, http.server
+Bt = mod_buttons.Buttons
+# check parsing: type from the target
+pc = Bt.parse_check
+assert pc('') is None and pc('   ') is None and pc('Name =') is None
+assert pc('mini-01 = 10.0.0.21') == {'name': 'mini-01', 'kind': 'ping', 'target': '10.0.0.21', 'host': '10.0.0.21', 'port': 0}
+assert pc('Grafana = http://grafana.lan:3000/d/x')['kind'] == 'http'
+assert pc('k3s API = 10.0.0.21:6443')['kind'] == 'port' and pc('k3s API = 10.0.0.21:6443')['port'] == 6443
+assert pc('nas.lan') == {'name': 'nas.lan', 'kind': 'ping', 'target': 'nas.lan', 'host': 'nas.lan', 'port': 0}, 'no name: target is the name'
+assert pc('v6 = fe80::1')['kind'] == 'ping' and pc('v6 = [fe80::1]:22')['port'] == 22
+assert pc('bad = host:99999') is None and pc('bad = host:abc') is None
+assert pc('evil = -f') is None and pc('evil = a;rm -rf /') is None and pc('evil = $(reboot)') is None, 'nothing odd reaches ping'
+assert len(pc('x' * 80 + ' = h')['name']) == 40
+print('status board: check parsing OK')
+
+# running checks: HTTP (up, auth-protected, server error), port (open, closed), ping (stubbed)
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        code = {'/ok': 200, '/auth': 401, '/bad': 503}.get(self.path, 404)
+        self.send_response(code); self.end_headers(); self.wfile.write(b'x')
+    def log_message(self, *a): pass
+hs = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H); HP = hs.server_address[1]
+threading.Thread(target=hs.serve_forever, daemon=True).start()
+lsock = socket.socket(); lsock.bind(('127.0.0.1', 0)); lsock.listen(4); OPEN = lsock.getsockname()[1]
+tmp = socket.socket(); tmp.bind(('127.0.0.1', 0)); CLOSED = tmp.getsockname()[1]; tmp.close()
+rc = b.run_check
+up, d = rc(pc(f'web = http://127.0.0.1:{HP}/ok')); assert up and d.startswith('HTTP \u00b7 ') and d.endswith(' ms'), d
+assert rc(pc(f'web = http://127.0.0.1:{HP}/auth'))[0] is True, 'login page still means up'
+assert rc(pc(f'web = http://127.0.0.1:{HP}/bad')) == (False, 'HTTP 503')
+assert rc(pc(f'web = http://127.0.0.1:{CLOSED}/')) == (False, 'no response')
+assert rc(pc(f'svc = 127.0.0.1:{OPEN}')) == (True, f'port {OPEN} \u00b7 open')
+assert rc(pc(f'svc = 127.0.0.1:{CLOSED}')) == (False, f'port {CLOSED} closed')
+pings = []
+def fake_ping(cmd, **k):
+    pings.append(cmd)
+    ok = cmd[-1] == 'up.lan'
+    return _sp.CompletedProcess(cmd, 0 if ok else 1, stdout='64 bytes from x: icmp_seq=1 ttl=64 time=2.43 ms\n' if ok else '')
+mod_buttons.subprocess.run = fake_ping
+assert rc(pc('a = up.lan')) == (True, 'ping \u00b7 2 ms') and pings[-1] == ['ping', '-c', '1', '-W', '2', 'up.lan']
+assert rc(pc('a = down.lan')) == (False, 'no reply')
+def no_ping(cmd, **k): raise FileNotFoundError('ping')
+mod_buttons.subprocess.run = no_ping; assert rc(pc('a = up.lan')) == (False, 'ping not installed')
+mod_buttons.subprocess.run = fake_ping
+print('status board: running checks OK (HTTP up/401/503/refused, port open/closed, ping, no ping)')
+
+# a round of checks, the snapshot (failures first, config order otherwise), and the log
+for n in range(1, 13): cfg.set(f'status_check_{n}', '')
+cfg.set('status_check_1', 'mini-01 = up.lan'); cfg.set('status_check_2', 'NAS = down.lan'); cfg.set('status_check_3', f'Grafana = http://127.0.0.1:{HP}/ok')
+cfg.set('status_check_5', 'junk = a;b')  # unusable: skipped
+snap = b.status_snapshot(); assert [c['state'] for c in snap['checks']] == ['pending'] * 3 and snap['total'] == 3
+log.lines.clear()
+b.status_round(b.status_checks())
+snap = b.status_snapshot()
+assert [c['name'] for c in snap['checks']] == ['NAS', 'mini-01', 'Grafana'], 'down first'
+assert snap['up'] == 2 and snap['checks'][0]['state'] == 'down' and snap['checks'][0]['detail'] == 'no reply'
+assert ('warning', 'Status board: NAS is down (no reply)') in log.lines
+assert json.dumps(snap), 'JSON-safe'
+print('status board: rounds and snapshot OK')
+
+# alert banner: after 2 failures in a row, drawn over the kiosk page each tick, back dismisses it
+cfg.set('alert_banner', True); cfg.set('alert_after', 2); cfg.set('alert_wake_night', True)
+cfg.set('night_mode', 'none'); cfg.set('home_return_minutes', 0)
+state['tabs'] = [{'id': 'K', 'type': 'page', 'url': 'http://home.lan/'}]; b.kiosk_id = 'K'
+def banners(): return [e for e in evals() if 'MONITOR' in e or '__crm_alert' in e]
+state['calls'].clear(); b.crm_tick()
+assert b.alerting() == [] and banners() == [], 'one failure: no banner yet'
+b.status_round(b.status_checks()); assert [e['name'] for e in b.alerting()] == ['NAS']
+state['calls'].clear(); b.crm_tick()
+drawn = banners(); assert len(drawn) == 1 and '"NAS is down"' in drawn[0] and 'press back to dismiss' in drawn[0], drawn
+state['calls'].clear(); b.crm_tick(); assert len(banners()) == 1, 'redrawn every tick (survives page changes)'
+state['calls'].clear(); b.handle_button('ESC')
+assert b.alerting() == [] and not [c for c in evals() if 'history.back' in c], 'back dismissed the banner, did not go back'
+assert any('(null)' in e for e in banners()), 'banner cleared'
+state['calls'].clear(); b.handle_button('ESC'); assert [c for c in evals() if 'history.back' in c], 'then back works again'
+state['calls'].clear(); b.crm_tick(); assert banners() == [], 'nothing to draw: no calls'
+b.status_round(b.status_checks()); assert b.alerting() == [], 'still down: stays dismissed'
+# recovers, then fails again: the alert comes back
+mod_buttons.subprocess.run = lambda cmd, **k: _sp.CompletedProcess(cmd, 0, stdout='time=1 ms')
+b.status_round(b.status_checks()); assert b.crm_acked == set() and b.status_snapshot()['up'] == 3
+assert ('info', 'Status board: NAS is back up') in log.lines
+mod_buttons.subprocess.run = fake_ping
+b.status_round(b.status_checks()); b.status_round(b.status_checks()); assert [e['name'] for e in b.alerting()] == ['NAS']
+# two down: one banner naming both
+cfg.set('status_check_4', f'API = 127.0.0.1:{CLOSED}')
+b.status_round(b.status_checks()); b.status_round(b.status_checks())
+st = b.overlay_state(); assert st['alert']['title'] == '2 checks down: NAS, API', st
+cfg.set('alert_banner', False); assert b.alerting() == [] and b.overlay_state() is None, 'banner off'
+cfg.set('alert_banner', True); cfg.set('status_check_4', '')
+print('alert banner OK (threshold, redraw, back dismisses, comes back after recovery, several down, off)')
+
+# an alert wakes the screen at night until it's dismissed
+open(cfg.config_script_file, 'w').write('BRIGHTNESS="56"\n'); calls.clear()
+b.crm_wake_until = 0; b.crm_night = None
+cfg.set('night_mode', 'dim'); cfg.set('night_start', hhmm(now_min - 30)); cfg.set('night_end', hhmm(now_min + 30))
+mod_buttons.subprocess.run = lambda *a, **k: calls.append(a[0])
+b.crm_tick(); assert open(cfg.config_script_file).read() == 'BRIGHTNESS="56"\n', 'alert: stays at day brightness'
+cfg.set('alert_wake_night', False); b.crm_tick(); assert open(cfg.config_script_file).read() == 'BRIGHTNESS="226"\n', 'setting off: dims'
+cfg.set('alert_wake_night', True); b.crm_tick(); assert open(cfg.config_script_file).read() == 'BRIGHTNESS="56"\n'
+b.handle_button('ESC'); b.crm_wake_until = 0; b.crm_tick()
+assert open(cfg.config_script_file).read() == 'BRIGHTNESS="226"\n', 'dismissed: back to the night level'
+cfg.set('night_mode', 'none'); b.crm_tick(); mod_buttons.subprocess.run = fake_ping
+print('alert at night OK')
+
+# status as a site: buttons and the wheel
+cfg.set('site_button_3', 'Status'); state['calls'].clear(); b.handle_button('3')
+assert navs() == ['http://localhost/status'] and b.current_home == 'http://localhost/status'
+cfg.set('wheel_site_1', 'status'); assert 'http://localhost/status' in b.wheel_urls()
+assert b.wheel_entry('http://localhost/status')['name'] == 'Status board'
+cfg.set('site_button_3', ''); cfg.set('wheel_site_1', '')
+print('status as a site OK')
+
+# display health: low memory (after 15 s) and a page that stopped answering
+mem = os.path.join(tempfile.mkdtemp(), 'meminfo'); b.crm_meminfo = mem
+def setmem(mb): open(mem, 'w').write(f'MemTotal: 500000 kB\nMemFree: 1000 kB\nMemAvailable: {mb * 1024} kB\n')
+cfg.set('health_warnings', True)
+setmem(30); b.health_probe(); b.health_probe(); assert b.crm_health == [], 'not after 10 s'
+b.health_probe(); assert b.crm_health == ['Low memory: 30 MB free'] and b.status_snapshot()['health'] == b.crm_health
+st = b.overlay_state(); assert st['health'] == 'Low memory: 30 MB free'
+setmem(200); b.health_probe(); b.health_probe(); assert b.crm_health, 'not cleared after 10 s'
+b.health_probe(); assert b.crm_health == []
+real_cdp = b.cdp; sent = []
+def hung_cdp(tab, method, params, wait=0):
+    sent.append(method)
+    if method == 'Runtime.evaluate': raise socket.timeout('no reply from DevTools')
+b.cdp = hung_cdp
+for _ in range(3): b.health_probe()
+assert 'Page.reload' not in sent, 'not after 15 s'
+b.health_probe(); assert 'Page.reload' in sent and b.crm_health == ['Page stopped responding, reloaded']
+assert ('warning', 'Display health: the page stopped responding, reloading it') in log.lines
+b.cdp = real_cdp; b.health_probe(); assert b.crm_page_bad == 0
+cfg.set('health_warnings', False); b.health_probe(); assert b.crm_health == []
+print('display health OK (low memory, hung page reloaded, off)')
+
+# the web server's status page and JSON
+import mod_webserver
+ws = types.SimpleNamespace(buttons=b)
+page = mod_webserver.WebServer.get_web_status(ws, None)
+assert page.status == 200 and page.content_type == 'text/html' and 'Rack status' in page.text and '/status.json' in page.text
+assert 'innerHTML' not in page.text, 'names are set as text, never as HTML'
+data = json.loads(mod_webserver.WebServer.get_web_status_json(ws, None).text)
+assert data['total'] == 3 and data['checks'][0]['name'] == 'NAS'
+broken = json.loads(mod_webserver.WebServer.get_web_status_json(types.SimpleNamespace(buttons=None), None).text)
+assert broken['total'] == 0 and 'error' in broken
+html = pr.get_web_home(None).text; assert 'crm_display_health' in html and 'Open status board' in html
+print('status page + JSON OK')

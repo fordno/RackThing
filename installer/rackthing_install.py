@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""RackThing installer (v1.11.0)
+"""RackThing installer (v1.12.0)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -51,7 +51,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.11.0'
+VERSION = '1.12.0'
 MARKER = f'# rackthing {VERSION}'
 MARKER_PREFIXES = ('# rackthing ', '# carthing-rack-monitor ')  # the project's name before 1.11
 STOCK_SUFFIX = '.crm-stock'
@@ -63,6 +63,7 @@ STOCK_SHA256 = {
     'config_schema.py': 'b0ffd7e0c3c1ac88324f0f9b307b4012f0db01b30960757cc799b008cc524c4e',
     'mod_chromium.py': '80a5672353c6e9277f54bd0617f0550e06924d1ad1c616fcd816bc20aca1a841',
     'setup_backlight.sh': 'bebc4f72980f13215991ed01cf1fb123c0948e48437acabc65bb94777b8005b9',
+    'mod_webserver.py': 'e38716b4eb19d9328edd2b9331953448be420bf631d0ac2e13ff7bdb2aae2fdc',
 }
 # backups other tools or the earlier 0.1 patches may have left behind
 OTHER_BACKUPS = ['.orig', '.bak', '.v1', '.v2', '.v2b', '.v3']
@@ -105,7 +106,7 @@ def site_param(n: str, label: str) -> str:
     return f'''            {{
                 "name": "site_button_{n}",
                 "label": "{label}",
-                "tooltip": "Full URL (http:// or https://) to show when {label.lower()} is pressed. Leave empty to use the Home Assistant setting on the Home Assistant Buttons tab",
+                "tooltip": "Full URL (http:// or https://) to show when {label.lower()} is pressed, or status for the status board. Leave empty to use the Home Assistant setting on the Home Assistant Buttons tab",
                 "default": "",
                 "type": "str"
             }},
@@ -196,6 +197,75 @@ SITE_CATEGORY = '''    {
         ]
     },
 '''
+
+def status_param(n: int) -> str:
+    tip = ('Name = target, like mini-01 = 10.0.0.21. An IP address or hostname is pinged, host:port checks '
+           'that the port is open, and an http:// or https:// address checks that the page answers. Leave empty to skip')
+    return f'''            {{
+                "name": "status_check_{n}",
+                "label": "Check {n}",
+                "tooltip": "{tip}",
+                "default": "",
+                "type": "str"
+            }},
+'''
+
+
+STATUS_CATEGORY = '''    {
+        'label': 'Status Board',
+        'description': 'Each check is a tile on the status board. To show the board, put status in any site box on the Kiosk Sites tab, or use http://localhost/status as the Browser URL. From another computer it is at /status on this page',
+        'parameters': [
+''' + ''.join(status_param(n) for n in range(1, 13)) + '''            {
+                "name": "status_interval",
+                "label": "Check every (seconds)",
+                "tooltip": "How often each check runs",
+                "default": 30,
+                "type": "int",
+                "variant": "slider",
+                "validation": {
+                    "min": 15,
+                    "max": 300,
+                    "step": 15
+                }
+            },
+            {
+                "name": "alert_banner",
+                "label": "Alert banner",
+                "tooltip": "Show a red banner on the Car Thing when a check fails. The back button dismisses it until that check fails again",
+                "default": True,
+                "type": "bool"
+            },
+            {
+                "name": "alert_after",
+                "label": "Alert after (failed checks in a row)",
+                "tooltip": "How many checks in a row must fail before the banner shows, so one dropped ping doesn't raise an alert",
+                "default": 2,
+                "type": "int",
+                "variant": "slider",
+                "validation": {
+                    "min": 1,
+                    "max": 5,
+                    "step": 1
+                }
+            },
+            {
+                "name": "alert_wake_night",
+                "label": "Alerts wake the screen at night",
+                "tooltip": "During the night schedule, an alert turns the screen back to normal brightness until it is dismissed or fixed",
+                "default": True,
+                "type": "bool"
+            },
+            {
+                "name": "health_warnings",
+                "label": "Display health warnings",
+                "tooltip": "Warn on the Car Thing's screen when it is low on memory, and reload the page if it stops responding",
+                "default": True,
+                "type": "bool"
+            },
+        ]
+    },
+'''
+
 
 VIEWER_PARAM = '''            {
                 "name": "viewer_orientation",
@@ -357,7 +427,7 @@ def patch_config_schema(src: str) -> str:
 ''', 'schema devtools link')
     # Kiosk Sites tab right after Browser (the Home Assistant tabs are already last)
     src = sub(src, '''    {
-        'label': 'VNC Server',''', SITE_CATEGORY + '''    {
+        'label': 'VNC Server',''', SITE_CATEGORY + STATUS_CATEGORY + '''    {
         'label': 'VNC Server',''', 'schema VNC tab')
     # rename the original side-buttons tab so it doesn't read like "Kiosk Sites"
     src = sub(src, "'label': 'Side Buttons',", "'label': 'Home Assistant Buttons',", 'schema side buttons label')
@@ -423,6 +493,15 @@ HA_TOGGLE_METHOD = r'''    def crm_theme_default(self) -> str:
             f'<label class="crm_switch"><input type="checkbox" id="crm_ha_toggle"{checked}><span class="crm_slider"></span></label>'
             '<label for="crm_ha_toggle" style="cursor:pointer;">Show Home Assistant settings</label>'
             '</div>'
+            '<div id="crm_display_health" style="font-size:13px;color:var(--crm-muted,#888);margin:-4px 0 12px 0;"></div>'
+            '<script>(function(){var el=document.getElementById("crm_display_health");'
+            'function load(){fetch("/status.json",{cache:"no-store"}).then(function(r){return r.json();}).then(function(d){'
+            'var parts=[];if(d.total){parts.push("Status board: "+d.up+" of "+d.total+" up");}'
+            'parts.push(d.health&&d.health.length?("Display: "+d.health.join(", ")):"Display: OK");'
+            'el.textContent=parts.join("  |  ")+"  ";'
+            'var a=document.createElement("a");a.href="/status";a.target="_blank";a.textContent="Open status board";'
+            'a.style.color="var(--crm-accent,#3fb68b)";el.appendChild(a);}).catch(function(){});}'
+            'load();setInterval(load,10000);})();</script>'
             '<script>(function(){'
             'var HA=["Home Assistant","Knob","Home Assistant Buttons"];'
             'var box=document.getElementById("crm_ha_toggle");'
@@ -778,7 +857,7 @@ BUTTON_METHODS = r'''
         urls = []
         keys = [f'site_button_{n}' for n in '1234'] + [f'wheel_site_{n}' for n in '1234']
         for key in keys:
-            url = str(self.cfg(key, '') or '').strip()
+            url = self.site_url(self.cfg(key, ''))
             if url.startswith(('http://', 'https://')) and url not in urls:
                 urls.append(url)
         return urls[:self.WHEEL_MAX]
@@ -824,6 +903,8 @@ BUTTON_METHODS = r'''
 
     def wheel_entry(self, url: str) -> dict:
         info = self.crm_sites.get(url, {})
+        if url == self.STATUS_URL:
+            info = {'title': 'Status board', 'icon': ''}
         name = info.get('title') or urllib.parse.urlsplit(url).hostname or url
         return {'name': name, 'icon': info.get('icon', '')}
 
@@ -980,8 +1061,13 @@ BUTTON_METHODS = r'''
     def crm_tick_locked(self, now: float, mono: float):
         """now: the wall clock, for the night schedule; mono: a clock that never jumps, for the idle timer
         (the Car Thing boots with an old date, and the jump when it syncs would count as hours of no activity)"""
-        # night schedule
-        night = self.is_night(now) and now >= self.crm_wake_until
+        # alert banner and display health note (redrawn every tick, so they survive page changes)
+        try:
+            self.overlay_update()
+        except Exception as ex:
+            self.log.debug(f'Alert banner skipped: {ex}')
+        # night schedule (an alert keeps the screen awake until it is dismissed or fixed)
+        night = self.is_night(now) and now >= self.crm_wake_until and not self.alert_wakes()
         if night != self.crm_night or self.crm_night is None:
             if night:
                 level = 0 if self.cfg('night_mode', 'none') == 'dark' else self.backlight_value(self.cfg('night_brightness', 30))
@@ -1057,7 +1143,7 @@ BUTTON_METHODS = r'''
         if number == '5' and self.cfg('button5_action', 'home') == 'home':
             self.go_home()
             return
-        site = str(self.cfg(f'site_button_{number}', '')).strip()
+        site = self.site_url(self.cfg(f'site_button_{number}', ''))
         scene = str(self.cfg(f'room_scene_{number}', '')).strip()
         if not site and scene.startswith(('http://', 'https://')):
             site = scene  # URL left in the HA box (RackThing 0.1 setups)
@@ -1065,9 +1151,317 @@ BUTTON_METHODS = r'''
             if site.startswith(('http://', 'https://')):
                 self.open_site(site)
             else:
-                self.log.warning(f'Button {number}: site must start with http:// or https://, got {site!r}')
+                self.log.warning(f'Button {number}: site must start with http:// or https:// (or be status), got {site!r}')
         elif scene:
             self.call_scene(scene)
+
+    # ---- RackThing: status board, alert banner and display health ----
+
+    STATUS_MAX = 12
+    STATUS_URL = 'http://localhost/status'
+    MEM_LOW_MB = 40
+
+    def site_url(self, value) -> str:
+        """A site box's value as a URL: the word status means the built-in status board"""
+        value = str(value or '').strip()
+        return self.STATUS_URL if value.lower() == 'status' else value
+
+    @staticmethod
+    def parse_check(text):
+        """'Name = target' -> dict, or None if empty or unusable. An http:// or https:// target checks the page,
+        host:port checks that the port is open, and anything else (an IP address or hostname) is pinged"""
+        text = str(text or '').strip()
+        if not text:
+            return None
+        name, sep, target = text.partition('=')
+        name, target = name.strip(), target.strip()
+        if not sep:
+            name, target = text, text
+        if not target:
+            return None
+        name = (name or target)[:40]
+        if target.lower().startswith(('http://', 'https://')):
+            return {'name': name, 'kind': 'http', 'target': target, 'host': '', 'port': 0}
+        host, port_text = target, ''
+        if target.startswith('[') and ']:' in target:  # [IPv6]:port
+            host, _, port_text = target[1:].partition(']:')
+        elif target.count(':') == 1:  # host:port (a bare IPv6 address has more colons and is pinged)
+            host, _, port_text = target.partition(':')
+        port = 0
+        if port_text:
+            if not port_text.isdigit() or not 0 < int(port_text) < 65536:
+                return None
+            port = int(port_text)
+        host = host.strip('[]')
+        if not host or host.startswith('-') or not all(c.isalnum() or c in '.-_:' for c in host):
+            return None  # only hostnames and IP addresses, so nothing odd reaches ping
+        return {'name': name, 'kind': 'port' if port else 'ping', 'target': target, 'host': host, 'port': port}
+
+    def status_checks(self) -> list:
+        checks = []
+        for n in range(1, self.STATUS_MAX + 1):
+            check = self.parse_check(self.cfg(f'status_check_{n}', ''))
+            if check is not None:
+                checks.append(check)
+        return checks
+
+    @staticmethod
+    def check_key(check: dict) -> str:
+        return check['name'] + '\n' + check['target']
+
+    def run_check(self, check: dict) -> tuple:
+        """(up, detail) for one check"""
+        start = time.monotonic()
+        kind = check['kind']
+        try:
+            if kind == 'http':
+                ctx = ssl.create_default_context()
+                ctx.check_hostname = False
+                ctx.verify_mode = ssl.CERT_NONE  # homelab certificates are often self-signed (the kiosk ignores them too)
+                req = urllib.request.Request(check['target'], headers={'User-Agent': 'RackThing status board'})
+                try:
+                    with urllib.request.urlopen(req, timeout=5, context=ctx) as resp:
+                        code = resp.status
+                except urllib.error.HTTPError as ex:
+                    code = ex.code  # 401 or 403 still means the service is up
+                if code >= 500:
+                    return False, f'HTTP {code}'
+                return True, f'HTTP \u00b7 {round((time.monotonic() - start) * 1000)} ms'
+            if kind == 'port':
+                try:
+                    with socket.create_connection((check['host'], check['port']), timeout=3):
+                        pass
+                except OSError:
+                    return False, f"port {check['port']} closed"
+                return True, f"port {check['port']} \u00b7 open"
+            out = subprocess.run(['ping', '-c', '1', '-W', '2', check['host']],
+                                 capture_output=True, text=True, timeout=5, check=False)
+            if out.returncode != 0:
+                return False, 'no reply'
+            match = re.search(r'time[=<]([0-9.]+)', out.stdout)
+            ms = float(match.group(1)) if match else None
+            return True, 'ping \u00b7 ' + ('?' if ms is None else ('<1' if ms < 1 else str(round(ms)))) + ' ms'
+        except FileNotFoundError:
+            return False, 'ping not installed'
+        except subprocess.TimeoutExpired:
+            return False, 'no reply'
+        except (OSError, ValueError) as ex:
+            reason = getattr(ex, 'reason', None) or ex
+            if 'timed out' in str(reason):
+                return False, 'timed out'
+            return False, 'no response'
+
+    def status_worker(self):
+        """Runs the status board checks in the background, so they never hold up the buttons"""
+        stop = self.crm_stop
+        while stop is not None and not stop.is_set():
+            checks = self.status_checks()
+            if checks:
+                try:
+                    self.status_round(checks)
+                except Exception as ex:
+                    self.log.warning(f'Status board: {ex}')
+            try:
+                interval = max(15, min(300, int(self.cfg('status_interval', 30) or 30)))
+            except (TypeError, ValueError):
+                interval = 30
+            stop.wait(interval if checks else 5)
+
+    def status_round(self, checks: list):
+        """Run every check at once and record the results"""
+        results = [None] * len(checks)
+
+        def one(i, check):
+            results[i] = self.run_check(check)
+
+        threads = [Thread(target=one, args=(i, c), daemon=True) for i, c in enumerate(checks)]
+        for thread in threads:
+            thread.start()
+        deadline = time.monotonic() + 10
+        for thread in threads:
+            thread.join(max(0.0, deadline - time.monotonic()))
+        now = time.monotonic()
+        with self.crm_status_lock:
+            new = {}
+            for check, result in zip(checks, results):
+                key = self.check_key(check)
+                up, detail = result if result is not None else (False, 'timed out')
+                prev = self.crm_status.get(key)
+                entry = dict(check, up=up, detail=detail)
+                entry['fails'] = 0 if up else (prev['fails'] + 1 if prev else 1)
+                entry['since'] = prev['since'] if prev is not None and prev['up'] == up else now
+                if prev is not None and prev['up'] != up:
+                    if up:
+                        self.log.info(f"Status board: {check['name']} is back up")
+                    else:
+                        self.log.warning(f"Status board: {check['name']} is down ({detail})")
+                elif prev is None and not up:
+                    self.log.warning(f"Status board: {check['name']} is down ({detail})")
+                new[key] = entry
+            self.crm_status = new
+            # a dismissed alert comes back if that check recovers and fails again
+            self.crm_acked = {k for k in self.crm_acked if k in new and not new[k]['up']}
+
+    def status_snapshot(self) -> dict:
+        """For the status board page: every check, failures first"""
+        now = time.monotonic()
+        out = []
+        with self.crm_status_lock:
+            for order, check in enumerate(self.status_checks()):
+                entry = self.crm_status.get(self.check_key(check))
+                if entry is None:
+                    state, detail, secs = 'pending', 'checking\u2026', 0
+                else:
+                    state = 'up' if entry['up'] else 'down'
+                    detail, secs = entry['detail'], round(now - entry['since'])
+                out.append({'name': check['name'], 'target': check['target'], 'kind': check['kind'],
+                            'state': state, 'detail': detail, 'for_s': secs, 'order': order})
+        rank = {'down': 0, 'pending': 1, 'up': 2}
+        out.sort(key=lambda c: (rank[c['state']], c['order']))
+        return {'checks': out, 'up': sum(1 for c in out if c['state'] == 'up'), 'total': len(out),
+                'health': list(self.crm_health)}
+
+    def alert_after(self) -> int:
+        try:
+            return max(1, min(5, int(self.cfg('alert_after', 2) or 2)))
+        except (TypeError, ValueError):
+            return 2
+
+    def alerting(self) -> list:
+        """Checks that have failed long enough to alert and haven't been dismissed, in config order"""
+        if not self.cfg('alert_banner', True):
+            return []
+        need = self.alert_after()
+        with self.crm_status_lock:
+            status = dict(self.crm_status)
+            acked = set(self.crm_acked)
+        out = []
+        for check in self.status_checks():
+            key = self.check_key(check)
+            entry = status.get(key)
+            if entry is not None and not entry['up'] and entry['fails'] >= need and key not in acked:
+                out.append(entry)
+        return out
+
+    def alert_wakes(self) -> bool:
+        return bool(self.cfg('alert_wake_night', True)) and bool(self.alerting())
+
+    def alert_dismiss(self):
+        with self.crm_status_lock:
+            for entry in self.alerting_unlocked():
+                self.crm_acked.add(self.check_key(entry))
+        self.log.info('Alert banner dismissed')
+        self.overlay_update()
+
+    def alerting_unlocked(self) -> list:
+        need = self.alert_after()
+        return [e for e in self.crm_status.values() if not e['up'] and e['fails'] >= need]
+
+    @staticmethod
+    def format_duration(seconds: float) -> str:
+        minutes = int(seconds // 60)
+        if minutes < 1:
+            return 'under a minute'
+        if minutes < 60:
+            return f'{minutes} min'
+        return f'{minutes // 60} h {minutes % 60} min'
+
+    def overlay_state(self):
+        alert = None
+        alerts = self.alerting()
+        if alerts:
+            if len(alerts) == 1:
+                entry = alerts[0]
+                down_for = self.format_duration(time.monotonic() - entry['since'])
+                alert = {'title': f"{entry['name']} is down",
+                         'sub': f"{entry['detail']}, for {down_for}  \u00b7  press back to dismiss"}
+            else:
+                names = ', '.join(e['name'] for e in alerts[:3]) + ('\u2026' if len(alerts) > 3 else '')
+                alert = {'title': f'{len(alerts)} checks down: {names}', 'sub': 'press back to dismiss'}
+        health = ', '.join(self.crm_health) if self.crm_health else None
+        if alert is None and health is None:
+            return None
+        return {'alert': alert, 'health': health}
+
+    def overlay_update(self):
+        """Draw (or clear) the alert banner and display health note on the kiosk page"""
+        state = self.overlay_state()
+        if state is None and self.crm_overlay_last is None:
+            return
+        tabs = self.page_tabs()
+        if not tabs:
+            return
+        expression = MONITOR_JS.replace('__STATE__', json.dumps(state))
+        if state is None:
+            for tab in tabs:
+                self.cdp(tab, 'Runtime.evaluate', {'expression': expression})
+        else:
+            self.cdp(self.kiosk_tab(tabs), 'Runtime.evaluate', {'expression': expression})
+        self.crm_overlay_last = state
+
+    def mem_available_mb(self):
+        try:
+            with open(self.crm_meminfo, 'rt', encoding='utf-8') as f:
+                for line in f:
+                    if line.startswith('MemAvailable:'):
+                        return int(line.split()[1]) // 1024
+        except (OSError, ValueError, IndexError):
+            pass
+        return None
+
+    def health_worker(self):
+        """Watches the display itself, every 5 seconds, outside the button lock"""
+        stop = self.crm_stop
+        while stop is not None and not stop.wait(5):
+            try:
+                self.health_probe()
+            except Exception as ex:
+                self.log.debug(f'Display health check skipped: {ex}')
+
+    def health_probe(self):
+        if not self.cfg('health_warnings', True):
+            self.crm_health = []
+            return
+        # memory: warn after 15 s below the limit, clear after 15 s above it
+        mem = self.mem_available_mb()
+        if mem is not None:
+            if mem < self.MEM_LOW_MB:
+                self.crm_mem_low, self.crm_mem_ok = self.crm_mem_low + 1, 0
+            else:
+                self.crm_mem_low, self.crm_mem_ok = 0, self.crm_mem_ok + 1
+            if self.crm_mem_low >= 3:
+                self.crm_mem_warn = mem
+                if self.crm_mem_low == 3:
+                    self.log.warning(f'Display health: low memory, {mem} MB free')
+            elif self.crm_mem_ok >= 3:
+                self.crm_mem_warn = None
+        # the page: reload it if it hasn't answered for about 20 seconds (hung or crashed)
+        try:
+            tabs = self.page_tabs()
+        except Exception:
+            tabs = None  # browser starting or restarting: not the page's fault
+        if tabs:
+            kiosk = self.kiosk_tab(tabs)
+            try:
+                reply = self.cdp(kiosk, 'Runtime.evaluate', {'expression': '1+1', 'returnByValue': True}, wait=3)
+                ok = isinstance(reply, dict) and 'result' in reply
+            except Exception:
+                ok = False
+            self.crm_page_bad = 0 if ok else self.crm_page_bad + 1
+            if self.crm_page_bad >= 4:
+                self.crm_page_bad = 0
+                self.log.warning('Display health: the page stopped responding, reloading it')
+                try:
+                    self.cdp(kiosk, 'Page.reload', {'ignoreCache': False})
+                except Exception as ex:
+                    self.log.warning(f'Display health: reload failed: {ex}')
+                self.crm_reloaded_until = time.monotonic() + 60
+        notes = []
+        if self.crm_mem_warn is not None:
+            notes.append(f'Low memory: {self.crm_mem_warn} MB free')
+        if time.monotonic() < self.crm_reloaded_until:
+            notes.append('Page stopped responding, reloaded')
+        self.crm_health = notes
 '''
 
 NEW_HANDLE_BUTTON = '''    def handle_button(self, pressed_key: str):
@@ -1089,6 +1483,9 @@ NEW_HANDLE_BUTTON = '''    def handle_button(self, pressed_key: str):
 
                 elif pressed_key == 'ESC' and self.crm_wheel_open:
                     self.wheel_close()  # back cancels the wheel
+
+                elif pressed_key == 'ESC' and self.alerting():
+                    self.alert_dismiss()  # back dismisses the alert banner
 
                 elif pressed_key == 'ESC':
                     if self.cfg('esc_action', 'browser') == 'ha' and self.ha is not None:
@@ -1187,11 +1584,13 @@ def patch_mod_buttons(src: str) -> str:
               f'"""\nButtons monitoring, to integrate with Home Assistant\n"""\n{MARKER}\n', 'buttons header')
     src = sub(src, 'import time\nimport struct\nimport platform\n',
               'import time\nimport struct\nimport platform\nimport json\nimport os\nimport socket\nimport base64\n'
-              'import subprocess\nimport threading\nimport urllib.request\nimport urllib.error\nimport urllib.parse\n', 'buttons imports')
+              'import subprocess\nimport threading\nimport urllib.request\nimport urllib.error\nimport urllib.parse\n'
+              'import re\nimport ssl\n', 'buttons imports')
     src = sub(src, "EVENT_SIZE = struct.calcsize(EVENT_FORMAT)\n",
               "EVENT_SIZE = struct.calcsize(EVENT_FORMAT)\n\n# rackthing: draws the knob site wheel over the current page\nWHEEL_JS = r'''" + WHEEL_JS + "'''\n"
               "# resolves once the frame has been painted (two animation frames later)\n"
-              "WHEEL_FRAME = 'new Promise(function (done) { var out = __DRAW__; requestAnimationFrame(function () { requestAnimationFrame(function () { done(out); }); }); })'\n",
+              "WHEEL_FRAME = 'new Promise(function (done) { var out = __DRAW__; requestAnimationFrame(function () { requestAnimationFrame(function () { done(out); }); }); })'\n"
+              "# rackthing: alert banner and display health note over the current page\nMONITOR_JS = r\'\'\'" + MONITOR_JS + "\'\'\'\n",
               'buttons wheel script')
     src = sub(src, """        self.light_buffer: BufferedLight = None  # pyright: ignore[reportAttributeAccessIssue]
 
@@ -1212,6 +1611,17 @@ def patch_mod_buttons(src: str) -> str:
         self.crm_last_activity = time.monotonic()
         self.crm_last_state = None
         self.crm_lock = threading.RLock()  # button handler and timer both drive the browser and backlight
+        self.crm_status = {}  # status board results by check
+        self.crm_status_lock = threading.Lock()
+        self.crm_acked = set()  # alerts dismissed with the back button, until that check fails again
+        self.crm_overlay_last = None
+        self.crm_health = []
+        self.crm_meminfo = '/proc/meminfo'
+        self.crm_mem_low = 0
+        self.crm_mem_ok = 0
+        self.crm_mem_warn = None
+        self.crm_page_bad = 0
+        self.crm_reloaded_until = 0.0
 
     def start(self):""", 'buttons init')
     src = sub(src, """            self.listener.start()
@@ -1221,6 +1631,8 @@ def patch_mod_buttons(src: str) -> str:
             self.crm_stop = ThreadEvent()
             Thread(target=self.crm_loop, name='crm-rack-timer', daemon=True).start()
             Thread(target=self.wheel_worker, name='crm-wheel', daemon=True).start()
+            Thread(target=self.status_worker, name='crm-status', daemon=True).start()
+            Thread(target=self.health_worker, name='crm-health', daemon=True).start()
 """, 'buttons timer start')
     src = sub(src, """        self.log.info('Stopping Buttons service')
 """, """        self.log.info('Stopping Buttons service')
@@ -1359,6 +1771,133 @@ def patch_mod_buttons(src: str) -> str:
     return src
 
 
+MONITOR_JS = r'''(function (state) {
+  function box(id, css) {
+    var e = document.getElementById(id);
+    if (!e) { e = document.createElement('div'); e.id = id; e.setAttribute('style', css); (document.body || document.documentElement).appendChild(e); }
+    return e;
+  }
+  function drop(id) { var e = document.getElementById(id); if (e) { e.remove(); } }
+  var a = state && state.alert, h = state && state.health;
+  if (a) {
+    var b = box('__crm_alert', 'position:fixed;left:0;right:0;top:0;z-index:2147483646;pointer-events:none;background:#b3261e;color:#fff;font:600 22px/1.25 system-ui,sans-serif;padding:12px 18px;box-shadow:0 2px 12px rgba(0,0,0,.5)');
+    var key = a.title + '|' + a.sub;
+    if (b.getAttribute('data-k') !== key) {
+      b.textContent = '';
+      var t = document.createElement('div'); t.textContent = a.title; b.appendChild(t);
+      var s = document.createElement('div'); s.textContent = a.sub;
+      s.setAttribute('style', 'font-weight:400;font-size:15px;opacity:.9;margin-top:2px'); b.appendChild(s);
+      b.setAttribute('data-k', key);
+    }
+  } else { drop('__crm_alert'); }
+  if (h) {
+    var c = box('__crm_health', 'position:fixed;left:10px;bottom:10px;z-index:2147483646;pointer-events:none;background:#3a2a05;color:#fac775;border:1px solid #854f0b;border-radius:8px;font:500 14px/1.3 system-ui,sans-serif;padding:6px 10px');
+    c.textContent = h;
+  } else { drop('__crm_health'); }
+  return 'ok';
+})(__STATE__)'''
+
+
+STATUS_PAGE = r'''<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rack status</title>
+<style>
+html,body{margin:0;height:100%;background:#0a0f14;color:#e3e9ef;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+body{display:flex;flex-direction:column;padding:14px 16px;box-sizing:border-box;gap:10px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+h1{font-size:22px;font-weight:600;margin:0}
+.pill{font-size:14px;padding:3px 10px;border-radius:999px;background:rgba(63,182,139,.16);color:#5dcaa5}
+.pill.bad{background:rgba(229,83,75,.18);color:#f09595}
+.meta{color:#8d9aa8;font-size:13px}
+.health{color:#fac775;font-size:14px}
+.health:empty{display:none}
+#grid{flex:1;display:grid;gap:8px;min-height:0}
+.tile{border-radius:8px;padding:8px 12px;display:flex;flex-direction:column;justify-content:space-between;min-width:0;border:1px solid #1d4b3a;background:#13261f}
+.tile.down{background:#3a1517;border-color:#a32d2d}
+.tile.pending{background:#161d26;border-color:#2b3746}
+.name{font-size:18px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.detail{font-size:14px;color:#5dcaa5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.down .name{color:#fcebeb}
+.down .detail{color:#f09595}
+.pending .detail{color:#8d9aa8}
+.empty{color:#8d9aa8;font-size:18px;margin:auto;text-align:center;max-width:32em}
+</style></head><body>
+<header><div style="display:flex;align-items:center;gap:10px"><h1>Rack status</h1><span id="pill" class="pill"></span></div><span id="meta" class="meta"></span></header>
+<div id="health" class="health"></div>
+<div id="grid"></div>
+<script>
+(function () {
+  var grid = document.getElementById('grid'), pill = document.getElementById('pill');
+  var meta = document.getElementById('meta'), health = document.getElementById('health');
+  function dur(s) { if (s < 60) { return 'under a minute'; } var m = Math.floor(s / 60);
+    if (m < 60) { return m + ' min'; } return Math.floor(m / 60) + ' h ' + (m % 60) + ' min'; }
+  function draw(d) {
+    grid.textContent = '';
+    var n = d.checks.length, down = 0;
+    if (!n) {
+      var e = document.createElement('div'); e.className = 'empty';
+      e.textContent = 'No checks yet. Add them on the config page, Status Board tab.';
+      grid.appendChild(e); grid.style.gridTemplateColumns = '1fr'; grid.style.gridTemplateRows = '1fr';
+      pill.style.display = 'none';
+    } else {
+      var cols = n <= 4 ? 2 : (n <= 9 ? 3 : 4);
+      grid.style.gridTemplateColumns = 'repeat(' + cols + ',minmax(0,1fr))';
+      grid.style.gridTemplateRows = 'repeat(' + Math.ceil(n / cols) + ',1fr)';
+      pill.style.display = '';
+    }
+    d.checks.forEach(function (k) {
+      var t = document.createElement('div'); t.className = 'tile ' + k.state;
+      var a = document.createElement('div'); a.className = 'name'; a.textContent = k.name;
+      var b = document.createElement('div'); b.className = 'detail';
+      b.textContent = k.state === 'down' ? (k.detail + ' \u00b7 down ' + dur(k.for_s)) : k.detail;
+      if (k.state === 'down') { down++; }
+      t.appendChild(a); t.appendChild(b); grid.appendChild(t);
+    });
+    pill.textContent = d.up + ' of ' + d.total + ' up';
+    pill.className = 'pill' + (down ? ' bad' : '');
+    health.textContent = (d.health && d.health.length) ? ('Display: ' + d.health.join(', ')) : '';
+    meta.textContent = 'updated ' + new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', second: '2-digit'});
+  }
+  function load() {
+    fetch('/status.json', {cache: 'no-store'}).then(function (r) { return r.json(); })
+      .then(draw).catch(function () { meta.textContent = 'kiosk not responding'; });
+  }
+  load(); setInterval(load, 5000);
+})();
+</script></body></html>
+'''
+
+
+WEBSERVER_METHODS = '''    def get_web_status(self, _request: web.Request) -> web.Response:
+        \"\"\"RackThing: the status board page (it polls /status.json)\"\"\"
+        return web.Response(text=STATUS_PAGE, content_type='text/html', headers={'Cache-Control': 'no-store'})
+
+    def get_web_status_json(self, _request: web.Request) -> web.Response:
+        \"\"\"RackThing: status board results and display health\"\"\"
+        try:
+            data = self.buttons.status_snapshot()
+        except Exception as ex:  # older or missing buttons module
+            data = {'checks': [], 'up': 0, 'total': 0, 'health': [], 'error': str(ex)}
+        return web.Response(text=json.dumps(data), content_type='application/json', headers={'Cache-Control': 'no-store'})
+
+'''
+
+
+def patch_mod_webserver(src: str) -> str:
+    src = sub(src, '#!/usr/bin/env python3\n\"\"\"\nWebserver and API\n\"\"\"\n',
+              f'#!/usr/bin/env python3\n\"\"\"\nWebserver and API\n\"\"\"\n{MARKER}\n', 'webserver header')
+    src = sub(src, "from config import Config\n",
+              "from config import Config\n\n# rackthing: the status board page\nSTATUS_PAGE = r'''" + STATUS_PAGE + "'''\n", 'webserver status page')
+    src = sub(src, "            web.get('/devtools', self.page_renderer.get_web_devtools),  # pyright: ignore[reportArgumentType]\n",
+              "            web.get('/devtools', self.page_renderer.get_web_devtools),  # pyright: ignore[reportArgumentType]\n"
+              "            web.get('/status', self.get_web_status),  # pyright: ignore[reportArgumentType]\n"
+              "            web.get('/status.json', self.get_web_status_json),  # pyright: ignore[reportArgumentType]\n",
+              'webserver routes')
+    src = sub(src, "    def get_novnc_files(self, request: web.Request) -> web.Response:\n",
+              WEBSERVER_METHODS + "    def get_novnc_files(self, request: web.Request) -> web.Response:\n", 'webserver handlers')
+    return src
+
+
 CHROMIUM_HELPER = """
 
 def crm_chromium_args(args: list, low_memory: bool) -> list:
@@ -1434,6 +1973,7 @@ PATCHES = {
     'mod_buttons.py': patch_mod_buttons,
     'mod_chromium.py': patch_mod_chromium,
     'setup_backlight.sh': patch_setup_backlight,
+    'mod_webserver.py': patch_mod_webserver,
 }
 
 

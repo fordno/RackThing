@@ -21,6 +21,11 @@ RackThing's installer adds these to the [superbird-debian-kiosk](https://github.
   Home Assistant stay usable on the Car Thing's 490 MB
 - **Buttons stay out of the page:** they no longer type digits into text boxes or click links
 - **Ethernet or Wi-Fi:** fixes the host Pi's port forwards, which only worked over Wi-Fi
+- **Status board:** up to 12 hosts or services (ping, port or web page), shown as big green and red tiles
+- **Alert banner:** when something goes down, a red banner over whatever's on screen. It wakes the
+  screen at night, and the back button dismisses it
+- **Display health:** a warning if the Car Thing runs low on memory, and an automatic reload if the
+  page stops responding
 - **Dark and light themes** for the config page
 
 It also fixes several bugs in the stock kiosk. Full list: [installer/README.md](installer/README.md#what-it-adds).
@@ -107,7 +112,8 @@ ssh -t superbird@192.168.7.2 "sudo python3 ~/rackthing_install.py"
 ```
 
 Then open `http://<host-ip>/` → **Kiosk Sites** tab, put a full URL (starting with `http://` or
-`https://`) in each button you want, and **Save**. If the screen viewer at the top of the config
+`https://`) in each button you want, and **Save**. For the status board, add your hosts on the
+**Status Board** tab and put `status` in a site box. If the screen viewer at the top of the config
 page shows a tall portrait box, set **Screen → Web Viewer Orientation** to **Landscape**.
 
 <details>

@@ -61,3 +61,12 @@ ssh superbird@fe80::<pi-address>%usb0
 | Screen stays dim during the day | Check **Night Schedule** times on the Screen tab (24-hour HH:MM). Press a button to brighten it for 2 minutes |
 | `eth0` shows `NO-CARRIER` | Cable or switch port. Check the link lights and that the switch is powered and uplinked |
 | The Pi shows up twice on the network | Wi-Fi and Ethernet both got addresses. Move the IP reservation to the HAT's MAC and turn off Wi-Fi |
+
+## Status board
+
+| Symptom | Fix |
+|---|---|
+| Every ping check is down, but the hosts are up | The Car Thing reaches your network through the Pi. Check that the Car Thing can load your other sites; if it can't, the Pi's forwarding is the problem, not the checks |
+| A web check is down with "no response", but the page opens on your PC | The Car Thing can't resolve the name or reach it. Try the IP address in the check, like `http://10.0.0.21:3000` |
+| A check you typed doesn't appear | The target isn't a hostname, IP address, `host:port` or `http(s)://` address, so it's skipped. Check for spaces or stray characters |
+| The banner keeps coming back | It returns each time a check recovers and fails again. A host that drops in and out needs fixing, or raise **Alert after** |

@@ -3,9 +3,9 @@
 Run `rackthing_install.py` on both devices; it works out which one it's on.
 See the main [README](../README.md#install) for how to copy and run it.
 
-- **Car Thing:** changes five files of [superbird-debian-kiosk](https://github.com/bishopdynamics/superbird-debian-kiosk)
-  **v2.0 / v2.0.1** (`config_schema.py`, `page_renderer.py`, `mod_buttons.py`, `mod_chromium.py`, `setup_backlight.sh`), adds a
-  compressed swap service, and restarts the kiosk.
+- **Car Thing:** changes six files of [superbird-debian-kiosk](https://github.com/bishopdynamics/superbird-debian-kiosk)
+  **v2.0 / v2.0.1** (`config_schema.py`, `page_renderer.py`, `mod_buttons.py`, `mod_chromium.py`, `mod_webserver.py`,
+  `setup_backlight.sh`), adds a compressed swap service, and restarts the kiosk.
 - **Host Pi:** edits `/etc/iptables/rules.v4` (backup in `rules.v4.crm-backup`):
   - The kiosk's setup forwards ports only from `wlan0`, so on Ethernet the web UI and port 2022
     refuse connections. Each forward is changed to "any interface except the Car Thing's USB link".
@@ -19,13 +19,18 @@ See the main [README](../README.md#install) for how to copy and run it.
 |---|---|
 | Config page, new **Kiosk Sites** tab | **Button 1-4** and **Button 5 (recessed m)**: a full URL each. **Button next to knob**: Browser back or Home Assistant scene |
 | Config page, under the tabs | **Show Home Assistant settings** switch: hides the Home Assistant, Knob and Home Assistant Buttons tabs. On by default only if a Home Assistant token is set; each browser remembers its choice |
-| Config page, tab order | Browser, Kiosk Sites, VNC Server, Screen, then the Home Assistant tabs. The original **Side Buttons** tab is renamed **Home Assistant Buttons**, and **HomeAssistant** becomes **Home Assistant** |
+| Config page, new **Status Board** tab | **Check 1-12**: `Name = target` each (see [Status board](#status-board)). **Check every (seconds)**, **Alert banner**, **Alert after (failed checks in a row)**, **Alerts wake the screen at night**, **Display health warnings** |
+| Config page, under the tabs | A line with the status board count and the display's health, and a link to open the status board |
+| Config page, tab order | Browser, Kiosk Sites, Status Board, VNC Server, Screen, then the Home Assistant tabs. The original **Side Buttons** tab is renamed **Home Assistant Buttons**, and **HomeAssistant** becomes **Home Assistant** |
 | Config page, **Screen** tab | **Web Viewer Orientation**: Auto (follow Screen Rotation), Landscape or Portrait. **Config Page Theme**: Dark (default), Light or Original |
 | Config page look | Dark and light themes, with a **Light mode** switch at the top right of every page (remembered per browser). Tabs size to their names so none wrap onto two lines |
 | Top buttons | Load that button's site in the kiosk tab, fullscreen. A button with no site uses its Home Assistant setting (Home Assistant Buttons tab), as before |
 | Button next to knob | Browser back: closes an extra tab if a link opened one, otherwise goes back one page |
 | Knob | Home Assistant light control if Home Assistant is set up. Otherwise **Knob** on Kiosk Sites: **Site wheel** (default) or Nothing |
 | Site wheel | Turn: a wheel of up to 8 sites appears over the page (Buttons 1-4, then **Wheel-only site 1-4**) and the highlight moves. Press: open the highlighted site (or open the wheel if it's closed). Back, a top button, or 5 seconds without input: close it. Labels and icons come from each site's page title and icon, remembered in `/etc/kiosk/crm_sites.json` once the site has been shown |
+| Status board | A page of green and red tiles at `/status` on the kiosk: failures first, each with its result ("ping · 2 ms", "no reply · down 4 min"). It refreshes every 5 seconds. Put `status` in any site box to show it on a button or the wheel, or use `http://localhost/status` as the Browser URL to make it the home page |
+| Alert banner | When a check fails 2 times in a row (adjustable), a red banner shows at the top of whatever page is on screen, naming what's down and for how long. The button next to the knob dismisses it; it comes back if that check recovers and fails again. During the night schedule it brings the screen back to normal brightness until dismissed or fixed |
+| Display health | Every 5 seconds: if the Car Thing has had less than 40 MB of memory free for 15 seconds, a small amber note shows in the bottom corner. If the page hasn't answered for about 20 seconds (hung or crashed), it's reloaded and the note says so for a minute. Also shown on the status board and the config page |
 | Kiosk Sites, **Button 5 (far right)** | **Home** (default): back to the Browser URL, the page the kiosk starts on. Or **Site**: the Button 5 site |
 | Kiosk Sites, **Return to home page after** | Minutes (0 = off): back to the Browser URL. Counts from the last button press or page change, so it doesn't interrupt someone using the touchscreen |
 | Screen, **Night Schedule** | Off, Dim or Backlight off, between **Night Starts** and **Night Ends** (24-hour HH:MM; can cross midnight). **Night Brightness** for Dim. Any button press brightens the screen for 2 minutes |
@@ -43,6 +48,22 @@ See the main [README](../README.md#install) for how to copy and run it.
 
 The browser is controlled through Chromium's DevTools port on the Car Thing (127.0.0.1:9222)
 using only the Python standard library, so nothing else needs installing.
+
+## Status board
+
+Each **Check** box on the Status Board tab takes `Name = target`. The kind of check comes from the target:
+
+| Target | Check | Example |
+|---|---|---|
+| IP address or hostname | Ping (one packet, 2 s timeout) | `mini-01 = 10.0.0.21` |
+| `host:port` | The port accepts a connection | `k3s API = 10.0.0.21:6443` |
+| `http://` or `https://` address | The page answers. A login page (401 or 403) counts as up; a 5xx error or no answer is down. Certificates aren't checked, since homelab ones are often self-signed | `Grafana = http://grafana.lan:3000` |
+
+Leave out `Name =` and the target becomes the name. The checks run on the Car Thing, in the
+background, so they never slow down the buttons. The Pi doesn't need anything new.
+
+The status page and its data (`/status.json`) are served by the kiosk's web server, the same one
+as the config page, so anyone on your network can see them, as with the config page.
 
 ## How it patches safely
 

@@ -26,7 +26,7 @@ def files(d): return {n: open(os.path.join(d, n)).read() for n in crm.PATCHES}
 # 1 fresh install, rerun, uninstall
 d = fresh(T + '/a')
 rc, out = run(crm.install_files, d, False, False, False); assert rc == 0, out
-rc, out = run(crm.install_files, d, False, False, False); assert rc == 0 and out.count('already up to date') == len(crm.PATCHES) == 5, out
+rc, out = run(crm.install_files, d, False, False, False); assert rc == 0 and out.count('already up to date') == len(crm.PATCHES) == 6, out
 rc, out = run(crm.uninstall_files, d, False, False); assert rc == 0
 assert all(open(os.path.join(d, n)).read() == open(os.path.join(UP, n)).read() for n in crm.PATCHES)
 mc = open(os.path.join(T, 'a', 'mod_chromium.py')).read()

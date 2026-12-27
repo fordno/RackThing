@@ -17,6 +17,9 @@ The script downloads superbird-debian-kiosk **v2.0.1** and checks the installer 
     restarts at night)
   - the button listener: only real presses are queued, no per-event pause, and a stopped listener lets go
     of the buttons right away
+  - the status board: reading checks (and refusing anything odd), ping, port and web checks against real
+    local servers, failures first, the alert banner (threshold, back dismisses it, it returns after a
+    recovery, waking the screen at night), `status` as a site, display health, and the status page
 - **`test_installer.py`** covers the installer itself:
   - fresh install, re-run, uninstall
   - upgrading over the 0.1 patch scripts and over 1.3.1

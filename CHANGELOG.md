@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.12.0 (2026-12-27)
+- **Status board** (new Status Board tab): up to 12 checks as `Name = target`. An IP address or hostname is pinged,
+  `host:port` checks the port, and an `http(s)://` address checks the page. Shown at `/status` as green and red
+  tiles, failures first. Put `status` in any site box to show it. The checks run on the Car Thing in the background
+- **Alert banner**: a check that fails 2 times in a row (adjustable) puts a red banner over the page on screen.
+  The button next to the knob dismisses it; it returns if that check recovers and fails again. It wakes the screen
+  during the night schedule (can be turned off)
+- **Display health**: a warning on screen when the Car Thing has under 40 MB of memory free, and a reload when the
+  page stops answering for about 20 seconds. Also shown on the status board and the config page
+- Patches `mod_webserver.py` too (the status page and its data)
+
 ## 1.11.0 (2026-12-26)
 - The project is now called **RackThing** (it was carthing-rack-monitor). The installer is
   `installer/rackthing_install.py`
