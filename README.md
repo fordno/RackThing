@@ -1,6 +1,4 @@
-<p align="center"><img src="docs/images/logo.svg" alt="RackThing logo" width="160"></p>
-
-# RackThing
+<p align="center"><img src="docs/images/social-preview.png" alt="RackThing: a Car Thing as a touchscreen status display for a 10-inch homelab rack" width="100%"></p>
 
 Turn a discontinued **Spotify Car Thing** into a touchscreen status display for a 10" homelab rack.
 
