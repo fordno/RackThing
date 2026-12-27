@@ -3907,11 +3907,16 @@ def block_node(name: str, majmin: str):
 @contextlib.contextmanager
 def logo_device():
     """The logo partition (the one that starts with AML_RES!), or None"""
-    names = sorted(os.listdir(LOGO_DISK)) if os.path.isdir(LOGO_DISK) else []
+    names = []
+    for name in sorted(os.listdir(LOGO_DISK)) if os.path.isdir(LOGO_DISK) else []:
+        entry = os.path.join(LOGO_DISK, name)
+        # partitions only (the Car Thing's kernel names them logo, boot_a ...; others use mmcblk0p7 ...)
+        if os.path.exists(os.path.join(entry, 'dev')) and (name == 'logo' or os.path.exists(os.path.join(entry, 'partition'))
+                                                            or os.path.exists(os.path.join(entry, 'start'))):
+            names.append(name)
+    names.sort(key=lambda n: n != 'logo')  # the one named logo first; every one is still checked for AML_RES!
     for name in names:
         dev_file = os.path.join(LOGO_DISK, name, 'dev')
-        if not name.startswith('mmcblk0p') or not os.path.exists(dev_file):
-            continue
         with block_node(name, (read(dev_file) or '').strip()) as node:
             try:
                 with open(node, 'rb') as f:

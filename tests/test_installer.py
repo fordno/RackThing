@@ -264,14 +264,29 @@ assert "bootlogo=on_carthing and folder == CARTHING_DIR and not args.keep_boot_l
 assert src.index('remove_bootlogo(check)') < src.index('remove_autofix(check)\n        remove_zram'), 'restored before the saved copy is deleted'
 # finding the partition: the one whose first bytes say AML_RES!, through a device file made from sysfs numbers
 fresh = load(NEW, 'crm_logo'); sysd = os.path.join(T, 'sys-mmcblk0'); files = {}
-for n, head in [(1, b'\0' * 16), (4, b'leSelinux.......'), (7, original[:16]), (12, b'ANDROID!........')]:
-    os.makedirs(os.path.join(sysd, f'mmcblk0p{n}')); open(os.path.join(sysd, f'mmcblk0p{n}', 'dev'), 'w').write(f'179:{n}\n')
-    files[f'179:{n}'] = os.path.join(T, f'part{n}'); open(files[f'179:{n}'], 'wb').write(head)
-os.makedirs(os.path.join(sysd, 'queue'))  # not a partition
+import shutil
+def fake_sys(entries):
+    shutil.rmtree(sysd, ignore_errors=True); files.clear()
+    for name, n, head in entries:  # n None: a whole device (boot0, rpmb), not a partition
+        os.makedirs(os.path.join(sysd, name)); open(os.path.join(sysd, name, 'dev'), 'w').write(f'179:{n or 99}\n')
+        if n:
+            open(os.path.join(sysd, name, 'partition'), 'w').write(f'{n}\n')
+            files[f'179:{n}'] = os.path.join(T, f'part{n}'); open(files[f'179:{n}'], 'wb').write(head)
+    os.makedirs(os.path.join(sysd, 'queue'))
+# the Car Thing's kernel names partitions by their Amlogic names (seen on the real device)
+fake_sys([('bootloader', 1, b'\0' * 16), ('env', 4, b'leSelinux.......'), ('logo', 7, original[:16]),
+          ('boot_a', 12, b'ANDROID!........'), ('mmcblk0boot0', None, b'')])
 fresh.LOGO_DISK = sysd; asked = []
 fresh.block_node = lambda name, majmin: asked.append(name) or contextlib.nullcontext(files[majmin])
 with fresh.logo_device() as dev: assert dev == files['179:7'], dev
-assert asked == ['mmcblk0p1', 'mmcblk0p12', 'mmcblk0p4', 'mmcblk0p7'], asked
+assert asked == ['logo'], ('the one named logo is tried first', asked)
+# other kernels: mmcblk0pN names, and the logo isn't named, so the header finds it
+fake_sys([('mmcblk0p1', 1, b'\0' * 16), ('mmcblk0p4', 4, b'leSelinux.......'), ('mmcblk0p7', 7, original[:16])]); asked.clear()
+with fresh.logo_device() as dev: assert dev == files['179:7'], dev
+assert asked == ['mmcblk0p1', 'mmcblk0p4', 'mmcblk0p7'] and 'mmcblk0boot0' not in asked, asked
+# a partition named logo that isn't one (wrong header) is skipped
+fake_sys([('logo', 7, b'\0' * 16), ('misc', 8, original[:16])]); asked.clear()
+with fresh.logo_device() as dev: assert dev == files['179:8'], dev
 fresh.LOGO_DISK = os.path.join(T, 'no-such-disk')
 with fresh.logo_device() as dev: assert dev is None
 print('11 boot logo (only the picture changes, re-run, uninstall restores every byte, odd pictures left alone) OK')
