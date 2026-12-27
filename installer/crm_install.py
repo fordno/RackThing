@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""carthing-rack-monitor installer (v1.8.1)
+"""carthing-rack-monitor installer (v1.9.0)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -15,6 +15,9 @@ Patches superbird-debian-kiosk v2.0 so that:
   - Rack display extras, off until set: return to the home page after a quiet spell, night schedule that
     dims or turns off the backlight
   - Screen Brightness slider tops out at 255 (the stock 256 turns the backlight off)
+  - Buttons and knob go only to the kiosk, not also to the web page as keypresses (setting to allow both)
+  - Button events are handled as fast as they arrive (the stock loop paused 0.1 s per event)
+  - Chromium gets a small disk cache (the stock kiosk turns it off), so switching sites is faster
   - No extra packages (no xdotool); talks to Chromium DevTools with the Python standard library
 
 Run it on both devices:
@@ -46,7 +49,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.8.1'
+VERSION = '1.9.0'
 MARKER = f'# carthing-rack-monitor {VERSION}'
 MARKER_PREFIX = '# carthing-rack-monitor '
 STOCK_SUFFIX = '.crm-stock'
@@ -56,6 +59,7 @@ STOCK_SHA256 = {
     'mod_buttons.py': 'fff64dd57fba74cfd92a621cd3d9b9ecd9f4bf043aeb41d9de096f3c875acd7b',
     'page_renderer.py': 'b0b37f11f392603ab3515c07f087dd7592b4f76ce6b4a1585a40daf76ec44668',
     'config_schema.py': 'b0ffd7e0c3c1ac88324f0f9b307b4012f0db01b30960757cc799b008cc524c4e',
+    'mod_chromium.py': '80a5672353c6e9277f54bd0617f0550e06924d1ad1c616fcd816bc20aca1a841',
 }
 # backups other tools or the earlier 0.1 patches may have left behind
 OTHER_BACKUPS = ['.orig', '.bak', '.v1', '.v2', '.v2b', '.v3']
@@ -299,6 +303,26 @@ def patch_config_schema(src: str) -> str:
             },
 ''', '''                    "step": 0.1
                 }
+            },
+            {
+                "name": "browser_cache_mb",
+                "label": "Browser Cache (MB)",
+                "tooltip": "Disk cache for pages, so switching between your sites doesn't download everything again. 0 turns it off (how the kiosk ships). Takes effect when the kiosk restarts (Maintenance: Restart Kiosk Service)",
+                "default": 64,
+                "type": "int",
+                "variant": "slider",
+                "validation": {
+                    "min": 0,
+                    "max": 128,
+                    "step": 16
+                }
+            },
+            {
+                "name": "buttons_to_page",
+                "label": "Also send buttons to the page",
+                "tooltip": "Off: the buttons and knob only control the kiosk. On: the page also gets them as keys (1-4, m, Enter, Escape, arrows), as the kiosk ships, which types digits into text boxes and can click links. Takes effect when the kiosk restarts (Maintenance: Restart Kiosk Service)",
+                "default": False,
+                "type": "bool"
             },
             {
                 "name": "show_devtools_link",
@@ -1208,6 +1232,91 @@ def patch_mod_buttons(src: str) -> str:
         self.log.info(f'Recalling: {scene}')
         self.ha.recall(scene)
 """ + BUTTON_METHODS, 'buttons call_scene')
+    # listener: claim the devices so X (and so the page) doesn't also get them as keys; queue only real
+    # presses and knob clicks; don't pause 0.1 s after each event
+    src = sub(src, 'from queue import Queue\n', 'from queue import Queue, Empty\nimport fcntl\n\nEVIOCGRAB = 0x40044590  # carthing-rack-monitor: exclusive access to an input device\n', 'buttons queue import')
+    src = sub(src, """        self.stopper = ThreadEvent()
+        self.event_q: Queue[DeviceEvent] = Queue()
+        self.threads: list[Thread] = []
+""", """        self.stopper = ThreadEvent()
+        self.event_q: Queue[DeviceEvent] = Queue()
+        self.threads: list[Thread] = []
+        self.grab = False  # carthing-rack-monitor: set by Buttons from 'Also send buttons to the page'
+""", 'listener init')
+    src = sub(src, """        while not self.stopper.is_set():
+            while not self.event_q.empty():
+                if self.stopper.is_set():
+                    break
+                evt: DeviceEvent = self.event_q.get()
+                if platform.system() == 'Darwin':
+                    callback = self.callback
+                else:
+                    callback = self.watchers[evt.device]
+                callback(evt.event)
+                time.sleep(0.1)
+            if self.stopper.is_set():
+                break
+            time.sleep(0.1)
+""", """        while not self.stopper.is_set():
+            try:
+                evt: DeviceEvent = self.event_q.get(timeout=0.1)
+            except Empty:
+                continue
+            if self.stopper.is_set():
+                break
+            if platform.system() == 'Darwin':
+                callback = self.callback
+            else:
+                callback = self.watchers[evt.device]
+            callback(evt.event)
+""", 'listener event loop')
+    src = sub(src, """        with open(device, "rb") as in_file:
+            event = in_file.read(EVENT_SIZE)
+            while event and not self.stopper.is_set():
+                if self.stopper.is_set():
+                    break
+                (_sec, _usec, etype, code, value) = struct.unpack(EVENT_FORMAT, event)
+
+                event_str = self.translate_event(etype, code, value)
+                self.event_q.put(DeviceEvent(device, event_str))
+""", """        with open(device, "rb") as in_file:
+            grabbed = self.grab_device(in_file, device)
+            event = in_file.read(EVENT_SIZE)
+            while event and not self.stopper.is_set():
+                if self.stopper.is_set():
+                    break
+                if not grabbed:  # a listener from before a restart may still hold it until its next event
+                    grabbed = self.grab_device(in_file, device, quiet=True)
+                (_sec, _usec, etype, code, value) = struct.unpack(EVENT_FORMAT, event)
+
+                event_str = self.translate_event(etype, code, value)
+                if event_str != 'UNKNOWN':  # key releases and sync markers
+                    self.event_q.put(DeviceEvent(device, event_str))
+""", 'listener read loop')
+    src = sub(src, """    def translate_event(self, etype: int, code: int, value: int) -> str:""", """    def grab_device(self, in_file, device: str, quiet: bool = False) -> bool:
+        \"\"\"Exclusive access, so X doesn't also turn these buttons into keypresses for the page\"\"\"
+        if not self.grab:
+            return True
+        try:
+            fcntl.ioctl(in_file, EVIOCGRAB, 1)
+            self.log.info(f'Buttons on {device} now only control the kiosk')
+            return True
+        except OSError as ex:
+            if not quiet:
+                self.log.info(f'Could not claim {device} yet ({ex}); will retry')
+            return False
+
+    def translate_event(self, etype: int, code: int, value: int) -> str:""", 'listener grab')
+    src = sub(src, """            self.listener = ButtonListener(logger=self.log, watchers={
+                self.dev_buttons: self.handle_button,
+                self.dev_knob: self.handle_button,
+            })
+""", """            self.listener = ButtonListener(logger=self.log, watchers={
+                self.dev_buttons: self.handle_button,
+                self.dev_knob: self.handle_button,
+            })
+            self.listener.grab = not self.cfg('buttons_to_page', False)
+""", 'buttons grab setting')
     start = src.index('    def handle_button(self, pressed_key: str):')
     end = src.index("            self.log.exception(f'Exception while handling a button press: {ex}')\n", start)
     end += len("            self.log.exception(f'Exception while handling a button press: {ex}')\n")
@@ -1215,10 +1324,47 @@ def patch_mod_buttons(src: str) -> str:
     return src
 
 
+def patch_mod_chromium(src: str) -> str:
+    first = src.index('\n') + 1
+    src = src[:first] + MARKER + '\n' + src[first:]
+    src = sub(src, """        else:
+            chromium_args = display_args + performance_args + security_args + input_args + interface_args + debugging_args + [
+                f'--disk-cache-dir={disk_cache_dir}',
+                f'--user-data-dir={user_data_dir}',
+                f'--kiosk {chr_args}',
+                f'--app={url}',
+            ]
+""", """        else:
+            # carthing-rack-monitor: a small disk cache instead of none, so switching sites is quicker
+            cache_args = []
+            try:
+                cache_mb = int(self.config.get('browser_cache_mb') or 0)
+            except (KeyError, TypeError, ValueError):
+                cache_mb = 0
+            if cache_mb > 0:
+                disk_cache_dir = Path('/var/cache/crm-chromium')
+                try:
+                    disk_cache_dir.mkdir(parents=True, exist_ok=True)
+                    cache_args = [f'--disk-cache-size={cache_mb * 1024 * 1024}']
+                except OSError as ex:
+                    self.log.warning(f'Browser cache folder unavailable, running without a cache: {ex}')
+                    disk_cache_dir = Path('/dev/null')
+            chromium_args = display_args + performance_args + security_args + input_args + interface_args + debugging_args + [
+                f'--disk-cache-dir={disk_cache_dir}',
+                *cache_args,
+                f'--user-data-dir={user_data_dir}',
+                f'--kiosk {chr_args}',
+                f'--app={url}',
+            ]
+""", 'chromium cache')
+    return src
+
+
 PATCHES = {
     'config_schema.py': patch_config_schema,
     'page_renderer.py': patch_page_renderer,
     'mod_buttons.py': patch_mod_buttons,
+    'mod_chromium.py': patch_mod_chromium,
 }
 
 

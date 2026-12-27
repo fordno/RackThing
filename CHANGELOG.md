@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.0 (2026-12-26)
+- Fix (upstream): the buttons and knob also reached the web page as keypresses, so the top buttons typed digits
+  into text boxes and the knob press (Enter) could click links, opening a stray window that flashed portrait
+  and loaded a whole extra page. The kiosk now claims the button devices exclusively; **Browser → Also send
+  buttons to the page** restores the stock behaviour
+- Fix (upstream): the button loop paused 0.1 s after every event and queued key releases and sync markers too,
+  so a fast knob spin kept moving the wheel after the knob stopped. Events are now handled as they arrive
+- Chromium gets a disk cache (**Browser → Browser Cache (MB)**, 64 MB by default; the stock kiosk runs with
+  none), so switching back to a site you've visited is quicker. Patches `mod_chromium.py` too
+
 ## 1.8.1 (2026-12-26)
 - Fix: on a fast knob spin the wheel kept turning on screen after the knob stopped. Frames were sent faster
   than the Car Thing could paint them and queued up in Chromium. Each frame now waits until the screen has

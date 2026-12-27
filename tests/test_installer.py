@@ -26,9 +26,13 @@ def files(d): return {n: open(os.path.join(d, n)).read() for n in crm.PATCHES}
 # 1 fresh install, rerun, uninstall
 d = fresh(T + '/a')
 rc, out = run(crm.install_files, d, False, False, False); assert rc == 0, out
-rc, out = run(crm.install_files, d, False, False, False); assert rc == 0 and out.count('already up to date') == 3, out
+rc, out = run(crm.install_files, d, False, False, False); assert rc == 0 and out.count('already up to date') == len(crm.PATCHES) == 4, out
 rc, out = run(crm.uninstall_files, d, False, False); assert rc == 0
 assert all(open(os.path.join(d, n)).read() == open(os.path.join(UP, n)).read() for n in crm.PATCHES)
+mc = open(os.path.join(T, 'a', 'mod_chromium.py')).read()
+assert mc == open(os.path.join(UP, 'mod_chromium.py')).read(), 'uninstall restored mod_chromium too'
+d1 = fresh(T + '/a1'); run(crm.install_files, d1, False, False, False); mc = open(os.path.join(d1, 'mod_chromium.py')).read()
+assert "--disk-cache-size=" in mc and "Path('/var/cache/crm-chromium')" in mc and crm.MARKER in mc.splitlines()[1]
 print('1 fresh / rerun / uninstall OK')
 
 def viewer_v01(path):  # what 06_landscape_viewer.sh did: keep a .bak, swap the default viewer line

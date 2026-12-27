@@ -90,6 +90,9 @@ build plate only, front face down. About 38 g and 1 h 15 min.
     - **Night schedule** that dims the screen or turns the backlight off between two times; any
       button press brightens it for 2 minutes
   - Screen Brightness slider tops out at 255 (the stock 256 turns the screen off)
+  - The buttons and knob only control the kiosk: the page no longer also gets them as keypresses
+    (which typed digits into text boxes and made the knob press click links)
+  - A small browser disk cache (the kiosk ships with none), so switching between sites is quicker
   - Nothing extra to install on the Car Thing: it uses Python's standard library only
 
 ## Install

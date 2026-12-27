@@ -108,6 +108,7 @@ cfg.set('url', 'http://home.lan/'); cfg.set('ha_token', '')
 b = mod_buttons.Buttons(cfg, log)
 assert b.current_home == 'http://home.lan/'
 # start(): no HA token -> skip HA, listener start stubbed
+RealListener = mod_buttons.ButtonListener
 mod_buttons.ButtonListener = lambda **k: types.SimpleNamespace(start=lambda: None, stop=lambda: None, cleanup=lambda: None)
 b.start(); assert b.ha is None and b.light_buffer is None
 cfg.set('site_button_1', 'http://one.lan/'); cfg.set('site_button_2', '')
@@ -265,6 +266,34 @@ print('night schedule OK')
 # timer thread starts and stops with the service
 b.stop(); b.start(); assert b.crm_stop is not None; b.stop(); assert b.crm_stop is None
 print('timer thread start/stop OK')
+
+# button listener: only real presses and knob clicks are queued, and they're handled without the stock 0.1 s pause
+import struct as _st
+EF = mod_buttons.EVENT_FORMAT
+evfile = os.path.join(tempfile.mkdtemp(), 'event0')
+with open(evfile, 'wb') as f:
+    for code in [2, 3, 50, 28, 1]:   # 1, 2, m, ENTER, ESC: press, release, sync
+        f.write(_st.pack(EF, 0, 0, 1, code, 1) + _st.pack(EF, 0, 0, 1, code, 0) + _st.pack(EF, 0, 0, 0, 0, 0))
+    for v in [1, 1, 4294967295]:     # knob right, right, left (each followed by a sync)
+        f.write(_st.pack(EF, 0, 0, 2, 6, v) + _st.pack(EF, 0, 0, 0, 0, 0))
+got = []
+lst = RealListener(logger=log, watchers={evfile: got.append})
+lst.grab = True          # a plain file can't be claimed: logged, retried, and reading carries on
+lst.listen(evfile)
+queued = []
+while not lst.event_q.empty(): queued.append(lst.event_q.get().event)
+assert queued == ['1', '2', 'm', 'ENTER', 'ESC', 'RIGHT', 'RIGHT', 'LEFT'], queued
+assert any('Could not claim' in m for _, m in log.lines)
+for k in queued * 3: lst.event_q.put(mod_buttons.DeviceEvent(evfile, k))
+th = threading.Thread(target=lst.handle_events, daemon=True); t0 = _t.time(); th.start()
+while len(got) < 24 and _t.time() - t0 < 5: _t.sleep(0.01)
+lst.stopper.set(); th.join(1)
+assert len(got) == 24 and _t.time() - t0 < 1.0, ('24 events handled without 0.1 s pauses', len(got), _t.time() - t0)
+# Buttons tells the listener whether to claim the devices
+cfg.set('buttons_to_page', False); b.stop(); b.start(); assert b.listener.grab is True
+cfg.set('buttons_to_page', True); b.stop(); b.start(); assert b.listener.grab is False; b.stop()
+print('button listener OK (no key releases/syncs queued, no per-event pause, claim retried)')
+
 
 # restart during the night, then it's day: the dim level must not stay on
 open(cfg.config_script_file, 'w').write('BRIGHTNESS="226"\n')
