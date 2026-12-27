@@ -535,9 +535,9 @@ button, input, select { font: inherit; }
 .btn.ghost { background: transparent; }
 
 /* layout */
-.wrap { flex: 1; width: 100%; max-width: 1400px; margin: 0 auto; padding: 24px 28px 32px; }
+.wrap { flex: 1; width: 100%; max-width: 1640px; margin: 0 auto; padding: 24px 28px 32px; }
 .layout { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
-.side { flex: 1 1 380px; max-width: 520px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.side { flex: 0 1 clamp(380px, 42vw, 700px); display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .settings { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
 .card h2 { margin: 0; font-size: 16px; font-weight: 600; }
@@ -660,7 +660,7 @@ input.time { width: 80px; text-align: center; }
 .add:disabled { cursor: default; opacity: .7; }
 
 /* the Car Thing */
-.device { position: relative; width: 100%; max-width: 560px; aspect-ratio: 440 / 250; margin: 6px auto 0; }
+.device { position: relative; width: 100%; max-width: 660px; aspect-ratio: 440 / 250; margin: 6px auto 0; }
 .device > * { position: absolute; }
 .dbody { left: 2.273%; top: 9.6%; width: 90.909%; height: 85.2%; border-radius: 14px; background: linear-gradient(#343c46, #232930); border: 2px solid #47515d; }
 .dscreen { left: 5.682%; top: 16.8%; width: 69.091%; height: 72%; border-radius: 6px; background: #000; overflow: hidden; }
@@ -671,12 +671,12 @@ input.time { width: 80px; text-align: center; }
 .dv.key:hover::after, .dv.key:focus-visible::after { background: var(--accent); }
 .dv.k1 { left: 11.136%; } .dv.k2 { left: 28.182%; } .dv.k3 { left: 45.227%; } .dv.k4 { left: 62.273%; }
 .dv.k5 { left: 75%; width: 5%; }
-.dv.knob { left: 70.682%; top: 17.2%; width: 26.136%; height: 46%; border-radius: 50%;
+.dv.knob { left: 75.909%; top: 20.4%; width: 22.727%; height: 40%; border-radius: 50%;
   background: radial-gradient(circle at 40% 35%, #3a434e, #1b2128); border: 2px solid #55606c; box-shadow: 0 0 0 4px rgba(15, 22, 32, .55); }
-.dv.back { left: 79.318%; top: 71.2%; width: 8.864%; height: 15.6%; border-radius: 50%; background: #1f252c; border: 2px solid #55606c; }
+.dv.back { left: 82.841%; top: 71.2%; width: 8.864%; height: 15.6%; border-radius: 50%; background: #1f252c; border: 2px solid #55606c; }
 .dv.knob:hover, .dv.back:hover { border-color: var(--accent); }
 .dv:active { filter: brightness(1.4); }
-.pscreen { width: 100%; max-width: 300px; aspect-ratio: 3 / 5; margin: 6px auto 0; border-radius: 10px; background: #000; overflow: hidden; border: 1px solid var(--line); }
+.pscreen { width: 100%; max-width: 400px; aspect-ratio: 3 / 5; margin: 6px auto 0; border-radius: 10px; background: #000; overflow: hidden; border: 1px solid var(--line); }
 .devkeys { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .reboot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line2); }
@@ -686,7 +686,7 @@ input.time { width: 80px; text-align: center; }
 
 /* save bar, toast, footer, overlay */
 .savebar { position: sticky; bottom: 0; z-index: 20; background: var(--bar); border-top: 1px solid var(--line); box-shadow: 0 -8px 24px var(--shadow); }
-.savebar .in { max-width: 1400px; margin: 0 auto; padding: 12px 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.savebar .in { max-width: 1640px; margin: 0 auto; padding: 12px 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .savebar .sdot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
 .savebar .what { color: var(--muted); font-size: 13px; }
 .toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 30; padding: 10px 16px; border-radius: 10px;
