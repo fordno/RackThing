@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 (2026-12-26)
+- Dark theme for the web UI (config page, logs, DevTools page), with a **Config Page Theme** setting
+  on the Screen tab to go back to the original look
+- Tabs size to their names, so **Home Assistant Buttons** no longer wraps onto two lines
+- **HomeAssistant** tab renamed **Home Assistant**
+
 ## 1.1.0 (2026-12-26)
 - **Site Buttons** tab renamed **Kiosk Sites** and moved right after Browser; the original **Side Buttons**
   tab renamed **Home Assistant Buttons**

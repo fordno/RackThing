@@ -10,8 +10,9 @@ See the main [README](../README.md#install) for how to copy and run it.
 |---|---|
 | Config page, new **Kiosk Sites** tab | **Button 1-4** and **Button 5 (recessed m)**: a full URL each. **Button next to knob**: Browser back or Home Assistant scene |
 | Config page, under the tabs | **Show Home Assistant settings** switch: hides the Home Assistant, Knob and Home Assistant Buttons tabs. On by default only if a Home Assistant token is set; each browser remembers its choice |
-| Config page, tab order | Browser, Kiosk Sites, VNC Server, Screen, then the Home Assistant tabs. The original **Side Buttons** tab is renamed **Home Assistant Buttons** |
-| Config page, **Screen** tab | **Web Viewer Orientation**: Auto (follow Screen Rotation), Landscape or Portrait |
+| Config page, tab order | Browser, Kiosk Sites, VNC Server, Screen, then the Home Assistant tabs. The original **Side Buttons** tab is renamed **Home Assistant Buttons**, and **HomeAssistant** becomes **Home Assistant** |
+| Config page, **Screen** tab | **Web Viewer Orientation**: Auto (follow Screen Rotation), Landscape or Portrait. **Config Page Theme**: Dark (default) or Original |
+| Config page look | Dark theme; tabs size to their names so none wrap onto two lines |
 | Top buttons | Load that button's site in the kiosk tab, fullscreen. A button with no site uses its Home Assistant setting (Home Assistant Buttons tab), as before |
 | Button next to knob | Browser back: closes an extra tab if a link opened one, otherwise goes back one page |
 | Knob | Home Assistant light control if Home Assistant is set up, otherwise nothing |

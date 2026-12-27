@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""carthing-rack-monitor installer (v1.1.0)
+"""carthing-rack-monitor installer (v1.2.0)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -7,6 +7,7 @@ Patches superbird-debian-kiosk v2.0 so that:
   - Top buttons load their site fullscreen in the kiosk tab
   - The back button closes an extra tab if one opened, otherwise steps back one page
   - Web UI screen viewer follows a new "Web Viewer Orientation" setting
+  - Dark theme for the web UI ("Config Page Theme" setting; Original keeps the stock look)
   - Home Assistant is optional: skipped without a token, unchanged with one
   - No extra packages (no xdotool); talks to Chromium DevTools with the Python standard library
 
@@ -31,7 +32,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.1.0'
+VERSION = '1.2.0'
 MARKER = f'# carthing-rack-monitor {VERSION}'
 MARKER_PREFIX = '# carthing-rack-monitor '
 STOCK_SUFFIX = '.crm-stock'
@@ -114,6 +115,18 @@ VIEWER_PARAM = '''            {
                     "portrait": "Portrait"
                 }
             },
+            {
+                "name": "ui_theme",
+                "label": "Config Page Theme",
+                "tooltip": "Look of this web page. Original is the kiosk's stock grey theme",
+                "default": "dark",
+                "type": "select",
+                "variant": "dropdown",
+                "select_values": {
+                    "dark": "Dark",
+                    "original": "Original"
+                }
+            },
 '''
 
 
@@ -133,6 +146,7 @@ def patch_config_schema(src: str) -> str:
         'label': 'VNC Server',''', 'schema VNC tab')
     # rename the original side-buttons tab so it doesn't read like "Kiosk Sites"
     src = sub(src, "'label': 'Side Buttons',", "'label': 'Home Assistant Buttons',", 'schema side buttons label')
+    src = sub(src, "'label': 'HomeAssistant',", "'label': 'Home Assistant',", 'schema HA label')
     src = sub(src, "'description': 'Assign a scene, automation, or script to buttons on side',",
               "'description': 'Home Assistant scene, automation, or script per button (used when that button has no site on the Kiosk Sites tab)',",
               'schema side buttons')
@@ -156,9 +170,9 @@ HA_TOGGLE_METHOD = r'''    def crm_add_ha_toggle(self, configform: str) -> str:
             '#crm_ha_row{display:flex;align-items:center;gap:10px;margin:8px 0 12px 0;}'
             '#crm_ha_row .crm_switch{position:relative;display:inline-block;width:42px;height:22px;flex:none;}'
             '#crm_ha_row .crm_switch input{opacity:0;width:0;height:0;}'
-            '#crm_ha_row .crm_slider{position:absolute;cursor:pointer;inset:0;background:#666;border-radius:22px;transition:.2s;}'
+            '#crm_ha_row .crm_slider{position:absolute;cursor:pointer;inset:0;background:var(--crm-border,#666);border-radius:22px;transition:.2s;}'
             '#crm_ha_row .crm_slider:before{content:"";position:absolute;height:16px;width:16px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s;}'
-            '#crm_ha_row input:checked + .crm_slider{background:#2e8b57;}'
+            '#crm_ha_row input:checked + .crm_slider{background:var(--crm-accent,#2e8b57);}'
             '#crm_ha_row input:checked + .crm_slider:before{transform:translateX(20px);}'
             '</style>'
             '<div id="crm_ha_row">'
@@ -166,7 +180,7 @@ HA_TOGGLE_METHOD = r'''    def crm_add_ha_toggle(self, configform: str) -> str:
             '<label for="crm_ha_toggle" style="cursor:pointer;">Show Home Assistant settings</label>'
             '</div>'
             '<script>(function(){'
-            'var HA=["HomeAssistant","Knob","Home Assistant Buttons"];'
+            'var HA=["Home Assistant","Knob","Home Assistant Buttons"];'
             'var box=document.getElementById("crm_ha_toggle");'
             'function apply(show){'
             'var btns=document.querySelectorAll(".tab_button");var moved=false;'
@@ -186,6 +200,58 @@ HA_TOGGLE_METHOD = r'''    def crm_add_ha_toggle(self, configform: str) -> str:
         if anchor in configform:
             return configform.replace(anchor, toggle + anchor, 1)
         return toggle + configform
+'''
+
+
+THEME_CSS = '''
+
+CRM_THEME_CSS = \"\"\"
+/* carthing-rack-monitor dark theme */
+:root {
+  --crm-bg: #0e1319; --crm-panel: #161d26; --crm-panel2: #1d2631; --crm-border: #2b3746;
+  --crm-text: #e3e9ef; --crm-muted: #8d9aa8; --crm-accent: #3fb68b; --crm-accent-dark: #0b1a14;
+}
+body { background: var(--crm-bg); color: var(--crm-text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+h1, h2, h3 { color: var(--crm-text); font-weight: 600; }
+h1#device_name { font-size: 20px; margin: 14px 0 0 14px; }
+h2 { font-size: 17px; margin: 22px 0 10px 0; padding-bottom: 6px; border-bottom: 1px solid var(--crm-border); }
+h3 { color: var(--crm-muted); font-size: 12px; text-transform: uppercase; letter-spacing: .07em; }
+.float-child[id="body_navbar"] { padding: 0 12px; box-sizing: border-box; }
+.nav_button { height: auto; padding: 9px 0; margin-bottom: -10px; background: var(--crm-panel); border: 1px solid var(--crm-border);
+  border-radius: 8px; color: var(--crm-text); transition: border-color .15s, background .15s; }
+.nav_button:hover { background: var(--crm-panel2); border-color: var(--crm-accent); }
+.tab_buttons_group { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 10px; }
+.tab_button { width: auto; min-width: 92px; height: 38px; padding: 0 16px; white-space: nowrap; font-size: 15px !important;
+  border: 1px solid var(--crm-border); border-bottom: none; border-radius: 8px 8px 0 0;
+  background: var(--crm-panel) !important; color: var(--crm-muted) !important; }
+.tab_button:hover { color: var(--crm-text) !important; }
+.tab_button[tab_state="active"] { background: var(--crm-panel2) !important; color: var(--crm-text) !important; box-shadow: inset 0 2px 0 var(--crm-accent); }
+.config_editor_tab_content { background: var(--crm-panel2); color: var(--crm-text); border: 1px solid var(--crm-border);
+  border-radius: 0 8px 8px 8px; top: 0; margin: 0; padding: 16px; box-shadow: none; }
+.config_cat_description { color: var(--crm-muted); font-size: 14px; font-style: normal; margin-bottom: 10px; }
+.input_label { color: var(--crm-text); font-size: 14px; }
+.config_editor_widget_group td { padding: 3px 4px; }
+input[type="text"].config_editor_input_field, input[type="url"].config_editor_input_field,
+input[type="number"].config_editor_input_field, select.config_editor_input_field {
+  background: var(--crm-bg); color: var(--crm-text); border: 1px solid var(--crm-border); border-radius: 6px;
+  padding: 6px 8px; box-sizing: border-box; font-size: 14px; }
+input.config_editor_input_field:focus, select.config_editor_input_field:focus { outline: none; border-color: var(--crm-accent); }
+input[type="range"], input[type="checkbox"], input[type="radio"] { accent-color: var(--crm-accent); }
+.device_button, .maint_button, input[type="submit"].config_editor_input_field {
+  background: var(--crm-panel); color: var(--crm-text); border: 1px solid var(--crm-border); border-radius: 8px;
+  font-size: 14px; cursor: pointer; transition: border-color .15s, background .15s; }
+.device_button:hover, .maint_button:hover { border-color: var(--crm-accent); background: var(--crm-panel2); }
+.device_button { width: 86px; height: 32px; margin: 0 4px 6px 0; }
+.maint_button { margin: 0 6px 6px 0; }
+input[type="submit"].config_editor_input_field { background: var(--crm-accent); border-color: var(--crm-accent);
+  color: var(--crm-accent-dark); font-weight: 600; }
+input[type="submit"].config_editor_input_field:hover { filter: brightness(1.1); }
+#vnc_client_screen { border: 1px solid var(--crm-border); border-radius: 8px; background: #000; overflow: hidden; }
+#config_status_label, #version_label { color: var(--crm-muted); font-size: 13px; }
+.log_content { background: #090d12; border: 1px solid var(--crm-border); border-radius: 8px; padding: 10px 12px; box-sizing: border-box; }
+#page_overlay { background: #090d12; }
+#crm_ha_row label { color: var(--crm-text); font-size: 14px; }
+\"\"\"
 '''
 
 
@@ -216,6 +282,19 @@ def patch_page_renderer(src: str) -> str:
                                 text(name)
 
             doc.stag('br')""", 'renderer button titles')
+    # dark theme: appended to the stock style sheet unless the theme is set to Original
+    src = sub(src, "from mod_common import get_version\n", "from mod_common import get_version\n" + THEME_CSS, 'renderer theme css')
+    src = sub(src, """            css_content = jsf.read()
+        return web.Response(text=css_content, status=200, content_type='text/css')
+""", """            css_content = jsf.read()
+        try:
+            theme = self.config.get('ui_theme')
+        except KeyError:
+            theme = 'dark'
+        if theme != 'original':
+            css_content += CRM_THEME_CSS
+        return web.Response(text=css_content, status=200, content_type='text/css')
+""", 'renderer theme switch')
     # switch under the config tabs that hides/shows the Home Assistant tabs
     src = sub(src, """        configform = self.config.renderer.render_form()
 """, """        configform = self.config.renderer.render_form()
