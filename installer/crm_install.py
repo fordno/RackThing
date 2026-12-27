@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""carthing-rack-monitor installer (v1.10.0)
+"""carthing-rack-monitor installer (v1.10.1)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -51,7 +51,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.10.0'
+VERSION = '1.10.1'
 MARKER = f'# carthing-rack-monitor {VERSION}'
 MARKER_PREFIX = '# carthing-rack-monitor '
 STOCK_SUFFIX = '.crm-stock'
@@ -972,9 +972,14 @@ BUTTON_METHODS = r'''
     def crm_tick(self, now: float = None):
         """Runs every few seconds: night schedule and returning to the home site"""
         with self.crm_lock:
-            self.crm_tick_locked(time.time() if now is None else now)
+            if now is None:
+                self.crm_tick_locked(time.time(), time.monotonic())
+            else:
+                self.crm_tick_locked(now, now)  # tests pass one made-up time for both clocks
 
-    def crm_tick_locked(self, now: float):
+    def crm_tick_locked(self, now: float, mono: float):
+        """now: the wall clock, for the night schedule; mono: a clock that never jumps, for the idle timer
+        (the Car Thing boots with an old date, and the jump when it syncs would count as hours of no activity)"""
         # night schedule
         night = self.is_night(now) and now >= self.crm_wake_until
         if night != self.crm_night or self.crm_night is None:
@@ -1017,16 +1022,16 @@ BUTTON_METHODS = r'''
         state = (url, len(tabs))
         if state != self.crm_last_state:  # page changed (touch, link, button): that's activity
             self.crm_last_state = state
-            self.crm_last_activity = now
+            self.crm_last_activity = mono
             return
         home = self.home_site()
         if not home or (len(tabs) == 1 and url.startswith(home.rstrip('/'))):
-            self.crm_last_activity = now
+            self.crm_last_activity = mono
             return
-        if now - self.crm_last_activity >= minutes * 60:
+        if mono - self.crm_last_activity >= minutes * 60:
             self.log.info(f'No activity for {minutes} min, back to {home}')
             self.open_site(home)
-            self.crm_last_activity = now
+            self.crm_last_activity = mono
 
     def crm_loop(self):
         stop = self.crm_stop
@@ -1039,11 +1044,11 @@ BUTTON_METHODS = r'''
     def crm_activity(self):
         """A button was pressed: counts as activity, and wakes a dimmed screen for 2 minutes"""
         now = time.time()
-        self.crm_last_activity = now
+        self.crm_last_activity = time.monotonic()
         if self.is_night(now):
             self.crm_wake_until = now + 120
             try:
-                self.crm_tick(now)
+                self.crm_tick()
             except Exception as ex:
                 self.log.warning(f'Rack display timer: {ex}')
 
@@ -1204,7 +1209,7 @@ def patch_mod_buttons(src: str) -> str:
         self.crm_wheel_pending = None
         self.crm_wheel_cv = threading.Condition()
         self.crm_sites = self.load_site_info()
-        self.crm_last_activity = time.time()
+        self.crm_last_activity = time.monotonic()
         self.crm_last_state = None
         self.crm_lock = threading.RLock()  # button handler and timer both drive the browser and backlight
 
@@ -1257,7 +1262,7 @@ def patch_mod_buttons(src: str) -> str:
 """ + BUTTON_METHODS, 'buttons call_scene')
     # listener: claim the devices so X (and so the page) doesn't also get them as keys; queue only real
     # presses and knob clicks; don't pause 0.1 s after each event
-    src = sub(src, 'from queue import Queue\n', 'from queue import Queue, Empty\nimport fcntl\n\nEVIOCGRAB = 0x40044590  # carthing-rack-monitor: exclusive access to an input device\n', 'buttons queue import')
+    src = sub(src, 'from queue import Queue\n', 'from queue import Queue, Empty\nimport fcntl\nimport select\n\nEVIOCGRAB = 0x40044590  # carthing-rack-monitor: exclusive access to an input device\n', 'buttons queue import')
     src = sub(src, """        self.stopper = ThreadEvent()
         self.event_q: Queue[DeviceEvent] = Queue()
         self.threads: list[Thread] = []
@@ -1302,13 +1307,20 @@ def patch_mod_buttons(src: str) -> str:
 
                 event_str = self.translate_event(etype, code, value)
                 self.event_q.put(DeviceEvent(device, event_str))
-""", """        with open(device, "rb") as in_file:
-            grabbed = self.grab_device(in_file, device)
-            event = in_file.read(EVENT_SIZE)
-            while event and not self.stopper.is_set():
                 if self.stopper.is_set():
                     break
-                if not grabbed:  # a listener from before a restart may still hold it until its next event
+                event = in_file.read(EVENT_SIZE)
+""", """        # unbuffered, and waiting in short steps: a stopped listener (Home Assistant settings saved) lets go of
+        # the buttons right away, instead of holding them until the next press and swallowing it
+        with open(device, "rb", buffering=0) as in_file:
+            grabbed = self.grab_device(in_file, device)
+            while not self.stopper.is_set():
+                if not select.select([in_file], [], [], 0.25)[0]:
+                    continue
+                event = in_file.read(EVENT_SIZE)
+                if not event or self.stopper.is_set():
+                    break
+                if not grabbed:  # the stopped listener may not have let go yet
                     grabbed = self.grab_device(in_file, device, quiet=True)
                 (_sec, _usec, etype, code, value) = struct.unpack(EVENT_FORMAT, event)
 
@@ -1520,10 +1532,7 @@ def migrate_config(check: bool, renderer_was_landscape: bool):
         backup = CONFIG_JSON + '.crm-backup'
         if not os.path.exists(backup):
             shutil.copy2(CONFIG_JSON, backup)
-        tmp = CONFIG_JSON + '.crm-tmp'
-        with open(tmp, 'w', encoding='utf-8') as f:
-            f.write(json.dumps(cfg))
-        os.replace(tmp, CONFIG_JSON)
+        write_atomic(CONFIG_JSON, json.dumps(cfg, indent=4), mode_from=CONFIG_JSON)  # same layout as the kiosk
     return notes
 
 
@@ -1685,6 +1694,8 @@ def uninstall_files(folder: str, on_carthing: bool, check: bool) -> int:
     if on_carthing:
         remove_autofix(check)
         remove_zram(check)
+        if folder == CARTHING_DIR:
+            remove_leftovers(check)
     if on_carthing and restored:
         if os.path.exists(CONFIG_JSON + '.crm-backup'):
             print(f'  your settings from before install are saved in {CONFIG_JSON}.crm-backup')
@@ -1978,6 +1989,22 @@ def install_zram(check: bool):
     systemctl('enable', ZRAM_UNIT)
     systemctl('restart', ZRAM_UNIT)
     print('  zram: compressed swap in RAM on (size: Browser tab, Compressed swap in RAM)')
+
+
+BROWSER_CACHE = '/var/cache/crm-chromium'
+
+
+def remove_leftovers(check: bool):
+    """Car Thing: the browser cache (up to 128 MB on a small disk) and the saved wheel labels"""
+    site_info = os.path.join(os.path.dirname(CONFIG_JSON), 'crm_sites.json')
+    if os.path.isdir(BROWSER_CACHE):
+        print(f'  {"would remove" if check else "removing"} the browser cache ({BROWSER_CACHE})')
+        if not check:
+            shutil.rmtree(BROWSER_CACHE, ignore_errors=True)
+    if os.path.exists(site_info):
+        print(f'  {"would remove" if check else "removing"} the wheel labels ({site_info})')
+        if not check:
+            os.remove(site_info)
 
 
 def remove_zram(check: bool):

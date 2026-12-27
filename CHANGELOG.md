@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.10.1 (2026-12-26)
+- Fix: the idle timer for returning home used the wall clock, so the date jump when the Car Thing syncs its clock
+  after boot could send it home right away. It now uses a clock that never jumps
+- Fix: after saving Home Assistant settings, the first button press was swallowed and the second also reached the
+  page. The old button listener now lets go of the buttons within a quarter second
+- Uninstall also removes the browser cache (`/var/cache/crm-chromium`) and the saved wheel labels
+- Settings migration keeps `config.json`'s permissions and the kiosk's own layout
+- LICENSE now carries the upstream copyright notice for the kiosk code the installer contains
+
 ## 1.10.0 (2026-12-26)
 - **Low memory mode** (Browser tab, on by default): Chromium no longer keeps the previous site in memory after a
   switch, runs sites in at most two page processes, and uses its low-end device mode

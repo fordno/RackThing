@@ -292,7 +292,15 @@ assert len(got) == 24 and _t.time() - t0 < 1.0, ('24 events handled without 0.1 
 # Buttons tells the listener whether to claim the devices
 cfg.set('buttons_to_page', False); b.stop(); b.start(); assert b.listener.grab is True
 cfg.set('buttons_to_page', True); b.stop(); b.start(); assert b.listener.grab is False; b.stop()
-print('button listener OK (no key releases/syncs queued, no per-event pause, claim retried)')
+# a stopped listener lets go of the device within a moment, without waiting for another press
+fifo = os.path.join(tempfile.mkdtemp(), 'event1'); os.mkfifo(fifo)
+keep_open = os.open(fifo, os.O_RDWR)  # a writer that never writes, like an idle button
+idle = RealListener(logger=log, watchers={fifo: got.append})
+lt = threading.Thread(target=idle.listen, args=[fifo], daemon=True); lt.start(); _t.sleep(0.3)
+t0 = _t.time(); idle.stopper.set(); lt.join(2)
+assert not lt.is_alive() and _t.time() - t0 < 1.0, 'stopped listener exits without another button press'
+os.close(keep_open)
+print('button listener OK (no key releases/syncs queued, no per-event pause, claim retried, quick stop)')
 
 
 # restart during the night, then it's day: the dim level must not stay on

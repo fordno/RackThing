@@ -4,7 +4,8 @@ Copyright (c) 2026 fordno
 
 Applies to the scripts and documentation in this repository. The faceplate design (published on
 Printables and MakerWorld) is licensed separately under CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/).
-The patches modify files from bishopdynamics/superbird-debian-kiosk, which is MIT licensed.
+The installer contains and modifies code from bishopdynamics/superbird-debian-kiosk, used under its
+MIT License: Copyright (c) 2023 Bishop. The permission notice below covers that code too.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
