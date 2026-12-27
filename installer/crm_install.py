@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""carthing-rack-monitor installer (v1.4.0)
+"""carthing-rack-monitor installer (v1.5.0)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -10,8 +10,9 @@ Patches superbird-debian-kiosk v2.0 so that:
   - Dark and light themes for the web UI, with a switch at the top right ("Config Page Theme" sets the
     default; Original keeps the stock look)
   - Home Assistant is optional: skipped without a token, unchanged with one
-  - Rack display extras, all off until set: return to the home site after a quiet spell, knob steps
-    through the sites, night schedule that dims or turns off the backlight
+  - Rack display extras: knob press goes to the home page (the Browser URL); off until set: return to
+    the home page after a quiet spell, knob turn steps through the sites, night schedule that dims or
+    turns off the backlight
   - Screen Brightness slider tops out at 255 (the stock 256 turns the backlight off)
   - No extra packages (no xdotool); talks to Chromium DevTools with the Python standard library
 
@@ -38,7 +39,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.4.0'
+VERSION = '1.5.0'
 MARKER = f'# carthing-rack-monitor {VERSION}'
 MARKER_PREFIX = '# carthing-rack-monitor '
 STOCK_SUFFIX = '.crm-stock'
@@ -126,9 +127,21 @@ SITE_CATEGORY = '''    {
                 }
             },
             {
+                "name": "knob_press",
+                "label": "Knob press",
+                "tooltip": "Home page: pressing the knob goes back to the Browser URL (the page the kiosk starts on). Ignored while Home Assistant is set up (the knob toggles its light)",
+                "default": "home",
+                "type": "select",
+                "variant": "dropdown",
+                "select_values": {
+                    "home": "Home page",
+                    "none": "Nothing"
+                }
+            },
+            {
                 "name": "home_return_minutes",
-                "label": "Return to Button 1 after (minutes)",
-                "tooltip": "Go back to Button 1's site (or the Browser URL) after this many minutes with no button presses and no page changes. 0 turns it off",
+                "label": "Return to home page after (minutes)",
+                "tooltip": "Go back to the Browser URL (the page the kiosk starts on) after this many minutes with no button presses and no page changes. 0 turns it off",
                 "default": 0,
                 "type": "int",
                 "variant": "slider",
@@ -597,11 +610,13 @@ BUTTON_METHODS = r'''
         return sites
 
     def home_site(self) -> str:
-        """Button 1's site, or the main Browser URL if button 1 has none"""
-        first = str(self.cfg('site_button_1', '') or '').strip()
-        if first.startswith(('http://', 'https://')):
-            return first
+        """The home page: the Browser URL, which the kiosk loads when it starts"""
         return str(self.cfg('url', '') or '').strip()
+
+    def go_home(self):
+        home = self.home_site()
+        if home.startswith(('http://', 'https://')):
+            self.open_site(home)
 
     def knob_cycle(self, step: int):
         """Knob turn: next or previous site from the Kiosk Sites tab"""
@@ -798,6 +813,8 @@ NEW_HANDLE_BUTTON = '''    def handle_button(self, pressed_key: str):
                         self.light_raise()
                 elif pressed_key in ['LEFT', 'RIGHT'] and self.cfg('knob_action', 'none') == 'cycle':
                     self.knob_cycle(-1 if pressed_key == 'LEFT' else 1)
+                elif pressed_key == 'ENTER' and self.cfg('knob_press', 'home') == 'home':
+                    self.go_home()
         except Exception as ex:
             self.log.exception(f'Exception while handling a button press: {ex}')
 '''

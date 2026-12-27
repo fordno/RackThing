@@ -18,7 +18,7 @@ import config as configmod
 configmod.CONFIG_FOLDER = configmod.Path(tempfile.mkdtemp())
 cfg = configmod.Config(log)
 form = cfg.renderer.render_form()
-for want in ['Kiosk Sites', 'Home Assistant Buttons', 'site_button_1', 'site_button_5', 'Button 5 (recessed m)', 'esc_action', 'viewer_orientation', 'Landscape']:
+for want in ['Kiosk Sites', 'Home Assistant Buttons', 'knob_press', 'Return to home page after', 'site_button_1', 'site_button_5', 'Button 5 (recessed m)', 'esc_action', 'viewer_orientation', 'Landscape']:
     assert want in form, want
 # form round trip: what the page posts
 from urllib.parse import urlencode
@@ -153,7 +153,7 @@ cfg.set('home_return_minutes', 0); b.crm_tick(1000.0)  # off: nothing
 cfg.set('home_return_minutes', 2)
 b.crm_last_state = None; b.crm_tick(1000.0)            # first look: counts as activity
 state['calls'].clear(); b.crm_tick(1000.0 + 119); assert not state['calls'], 'not yet'
-b.crm_tick(1000.0 + 121); assert b.current_home == 'http://one.lan/', 'returned home after 2 min'
+b.crm_tick(1000.0 + 121); assert b.current_home == 'http://home.lan/', 'returned to the Browser URL after 2 min'
 # at home: never reloads
 state['calls'].clear()
 for k in range(1, 6): b.crm_tick(2000.0 + 200 * k)
@@ -161,9 +161,15 @@ assert not [c for c in state['calls'] if c[0] == 'cdp'], 'no reload at home'
 # page change (touch) resets the timer
 b.open_site('http://two.lan/'); b.crm_tick(5000.0); state['tabs'][0]['url'] = 'http://two.lan/page2'
 b.crm_tick(5100.0); b.crm_tick(5100.0 + 100); assert b.current_home == 'http://two.lan/', 'timer restarted by page change'
-b.crm_tick(5100.0 + 121); assert b.current_home == 'http://one.lan/'
+b.crm_tick(5100.0 + 121); assert b.current_home == 'http://home.lan/'
 cfg.set('home_return_minutes', 0)
 print('home return OK')
+
+# knob press: home page (Browser URL) by default, nothing when set to Nothing
+b.open_site('http://two.lan/'); b.handle_button('ENTER'); assert b.current_home == 'http://home.lan/', 'knob press goes home'
+b.open_site('http://two.lan/'); cfg.set('knob_press', 'none'); b.handle_button('ENTER'); assert b.current_home == 'http://two.lan/'
+cfg.set('knob_press', 'home')
+print('knob press home OK')
 
 # night schedule
 calls = []

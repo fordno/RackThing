@@ -76,8 +76,10 @@ build plate only, front face down. About 38 g and 1 h 15 min.
   - A **Show Home Assistant settings** switch that hides the Home Assistant tabs when you don't use it
   - Dark and light themes for the config page, with a switch at the top right (or the original look, under **Screen**)
   - Home Assistant is optional: skipped without a token, and the knob and buttons work as before with one
+  - **Knob press goes to the home page** (the Browser URL), when Home Assistant isn't set up
   - Rack display extras, all off until you turn them on:
-    - **Return to Button 1** after a set number of minutes with no button presses or page changes
+    - **Return to the home page** (the Browser URL) after a set number of minutes with no button
+      presses or page changes
     - **Knob turn cycles through your sites** (without Home Assistant; scrolling with the knob
       stutters without GPU acceleration, so touch is used for scrolling)
     - **Night schedule** that dims the screen or turns the backlight off between two times; any

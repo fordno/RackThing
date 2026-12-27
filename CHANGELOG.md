@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.0 (2026-12-26)
+- **Knob press** goes to the home page (the Browser URL) when Home Assistant isn't set up; setting on
+  Kiosk Sites (Home page or Nothing)
+- **Return to home page** now goes to the Browser URL (the page the kiosk starts on) instead of Button 1
+
 ## 1.4.0 (2026-12-26)
 - **Return to Button 1** after N quiet minutes (no button presses or page changes), set on Kiosk Sites
 - **Knob turn: Cycle sites** steps through the Kiosk Sites (when Home Assistant isn't set up)

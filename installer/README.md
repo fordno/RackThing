@@ -24,7 +24,8 @@ See the main [README](../README.md#install) for how to copy and run it.
 | Top buttons | Load that button's site in the kiosk tab, fullscreen. A button with no site uses its Home Assistant setting (Home Assistant Buttons tab), as before |
 | Button next to knob | Browser back: closes an extra tab if a link opened one, otherwise goes back one page |
 | Knob | Home Assistant light control if Home Assistant is set up. Otherwise **Knob turn** on Kiosk Sites: Nothing or Cycle sites |
-| Kiosk Sites, **Return to Button 1 after** | Minutes (0 = off). Counts from the last button press or page change, so it doesn't interrupt someone using the touchscreen |
+| Kiosk Sites, **Knob press** | **Home page** (default): pressing the knob goes back to the Browser URL, the page the kiosk starts on. Or Nothing. Ignored while Home Assistant is set up |
+| Kiosk Sites, **Return to home page after** | Minutes (0 = off): back to the Browser URL. Counts from the last button press or page change, so it doesn't interrupt someone using the touchscreen |
 | Screen, **Night Schedule** | Off, Dim or Backlight off, between **Night Starts** and **Night Ends** (24-hour HH:MM; can cross midnight). **Night Brightness** for Dim. Any button press brightens the screen for 2 minutes |
 | Screen, **Screen Brightness** | Slider tops out at 255. The stock 256 means "off" to the backlight |
 | Home Assistant | Skipped when no token is set, so the buttons still start |
