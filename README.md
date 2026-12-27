@@ -6,7 +6,7 @@ The Car Thing runs a fullscreen Chromium kiosk, holds onto a 1U faceplate with m
 hosted by a **Raspberry Pi Zero 2 W** with a **Waveshare Ethernet/USB HUB HAT (B)** mounted behind
 the panel, so the display runs wired from the rack switch.
 
-> **Status:** v1.0, working personal project. Provided as-is, with no support promised.
+> **Status:** working personal project (see the [changelog](CHANGELOG.md)). Provided as-is, with no support promised.
 
 ## Config page
 
