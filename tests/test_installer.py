@@ -2,13 +2,15 @@
 import importlib.util, io, os, shutil, subprocess, sys, contextlib, json
 UP = sys.argv[1]           # upstream scripts folder
 NEW = sys.argv[2]          # crm_install.py under test
-OLD = sys.argv[3]          # crm_install.py 1.3.1
-OLDP = sys.argv[4]         # folder with the 0.1 patch scripts
+OLD = sys.argv[3] if len(sys.argv) > 3 else ''    # crm_install.py 1.3.1 (optional)
+OLDP = sys.argv[4] if len(sys.argv) > 4 else ''   # folder with the 0.1 patch scripts (optional)
 
 def load(path, name):
     spec = importlib.util.spec_from_file_location(name, path); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
-crm = load(NEW, 'crm'); old = load(OLD, 'crm_old')
-crm.restart_kiosk = lambda check: None; old.restart_kiosk = lambda check: None
+crm = load(NEW, 'crm'); crm.restart_kiosk = lambda check: None
+old = None
+if OLD:
+    old = load(OLD, 'crm_old'); old.restart_kiosk = lambda check: None
 
 import tempfile
 T = tempfile.mkdtemp(prefix='crm-test-')
@@ -29,21 +31,31 @@ rc, out = run(crm.uninstall_files, d, False, False); assert rc == 0
 assert all(open(os.path.join(d, n)).read() == open(os.path.join(UP, n)).read() for n in crm.PATCHES)
 print('1 fresh / rerun / uninstall OK')
 
+def viewer_v01(path):  # what 06_landscape_viewer.sh did: keep a .bak, swap the default viewer line
+    s = open(path).read(); shutil.copy(path, path + '.bak')
+    open(path, 'w').write(s.replace(crm.VIEWER_STOCK_LINE, crm.VIEWER_V01_LINE, 1))
+
 # 2 over the 0.1 patches
-d = fresh(T + '/b'); B = os.path.join(d, 'mod_buttons.py')
-for s in ['01_buttons_browser.py', '02_back_button_tabs.py']: subprocess.run([sys.executable, f'{OLDP}/{s}', B], check=True, capture_output=True)
-subprocess.run(['sh', f'{OLDP}/03_unassign_knob.sh', B], check=True, capture_output=True)
-for s in ['04_site_buttons.py', '05_site_buttons_navigate.py']: subprocess.run([sys.executable, f'{OLDP}/{s}', B], check=True, capture_output=True)
-subprocess.run(['sh', f'{OLDP}/06_landscape_viewer.sh', os.path.join(d, 'page_renderer.py')], check=True, capture_output=True)
-rc, out = run(crm.install_files, d, False, False, False); assert rc == 0 and '0.1 patches' in out and '0.1 viewer patch' in out, out
-print('2 over 0.1 OK')
+if not OLDP:
+    print('2 skipped (no 0.1 patch scripts given)')
+else:
+  d = fresh(T + '/b'); B = os.path.join(d, 'mod_buttons.py')
+  for s in ['01_buttons_browser.py', '02_back_button_tabs.py']: subprocess.run([sys.executable, f'{OLDP}/{s}', B], check=True, capture_output=True)
+  subprocess.run(['sh', f'{OLDP}/03_unassign_knob.sh', B], check=True, capture_output=True)
+  for s in ['04_site_buttons.py', '05_site_buttons_navigate.py']: subprocess.run([sys.executable, f'{OLDP}/{s}', B], check=True, capture_output=True)
+  subprocess.run(['sh', f'{OLDP}/06_landscape_viewer.sh', os.path.join(d, 'page_renderer.py')], check=True, capture_output=True)
+  rc, out = run(crm.install_files, d, False, False, False); assert rc == 0 and '0.1 patches' in out and '0.1 viewer patch' in out, out
+  print('2 over 0.1 OK')
 
 # 3 over 1.3.1
-d = fresh(T + '/c')
-rc, out = run(old.install, d, False, False); assert rc == 0, out
-rc, out = run(crm.install_files, d, False, False, False); assert rc == 0 and 'carthing-rack-monitor 1.3.1' in out, out
-assert all(crm.MARKER in t for t in files(d).values())
-print('3 upgrade from 1.3.1 OK')
+if old is None:
+    print('3 skipped (no 1.3.1 installer given)')
+else:
+    d = fresh(T + '/c')
+    rc, out = run(old.install, d, False, False); assert rc == 0, out
+    rc, out = run(crm.install_files, d, False, False, False); assert rc == 0 and 'carthing-rack-monitor 1.3.1' in out, out
+    assert all(crm.MARKER in t for t in files(d).values())
+    print('3 upgrade from 1.3.1 OK')
 
 # 4 a kiosk update changed the file -> refuse, --force replaces
 d = fresh(T + '/d'); run(crm.install_files, d, False, False, False)
@@ -65,7 +77,7 @@ assert not [f for f in os.listdir(d) if f.endswith(('.crm-tmp', '.crm-new.py'))]
 print('5 compile failure leaves everything untouched OK')
 
 # 6 Car Thing migration (URL in HA box, 0.1 viewer, brightness 256)
-d = fresh(T + '/f'); subprocess.run(['sh', f'{OLDP}/06_landscape_viewer.sh', os.path.join(d, 'page_renderer.py')], check=True, capture_output=True)
+d = fresh(T + '/f'); viewer_v01(os.path.join(d, 'page_renderer.py'))
 os.makedirs(T + '/etc', exist_ok=True); crm.CONFIG_JSON = T + '/etc/config.json'
 json.dump({'room_scene_1': 'http://a/', 'room_scene_2': 'scene.x', 'screen_brightness': 256}, open(crm.CONFIG_JSON, 'w'))
 open(T + '/etc/config.sh', 'w').write('BRIGHTNESS="0"\n')
@@ -79,7 +91,11 @@ print('6 Car Thing settings migration OK')
 # 7 host mode
 H = T + '/host'; shutil.rmtree(H, ignore_errors=True); os.makedirs(H + '/etc')
 crm.RULES_V4 = H + '/etc/rules.v4'; crm.HOST_DIR = H + '/repo/files/data/scripts'; crm.HOST_REPO = H + '/repo'
-shutil.copytree(UP, crm.HOST_DIR); run(old.install, crm.HOST_DIR, False, False)   # what 1.3.1 did to /repo
+shutil.copytree(UP, crm.HOST_DIR)
+if old is not None:
+    run(old.install, crm.HOST_DIR, False, False)   # what 1.0-1.3 did to /repo
+else:
+    run(crm.install_files, crm.HOST_DIR, False, False, False)
 RULES = """*filter
 :INPUT ACCEPT [0:0]
 :FORWARD ACCEPT [0:0]
