@@ -219,3 +219,59 @@ assert direct == [['/usr/bin/python3', crm.ZRAM_SCRIPT_PATH]] and ('start', 'crm
 assert 'next reboot' in out and out.count('note:') == 1, out
 rc, out = run(crm.remove_zram, False); assert not os.path.exists(crm.ZRAM_SCRIPT_PATH) and ('disable', '--now', 'crm-zram.service') in ran
 print('10 low memory (merged Chromium flags, low-end flags, zram script + service, backlight poll) OK')
+
+# 11 boot logo: only the boot picture changes, uninstall puts every byte back
+import struct, zlib
+logo_src = os.path.join(UP, '..', '..', '..', 'logos_sources', 'upgrade_success_landscape.bmp')
+kiosk_pic = open(logo_src, 'rb').read()
+ours = crm.bootlogo_image()
+assert ours == open(os.path.join(os.path.dirname(NEW), 'bootlogo.bmp'), 'rb').read(), 'built-in logo matches installer/bootlogo.bmp'
+assert crm.bmp_shape(ours) == crm.bmp_shape(kiosk_pic) == (480, 800, 16) and len(ours) == len(kiosk_pic)
+def fake_partition(pics):
+    """An AML_RES! logo partition like the kiosk's (header, picture list, pictures), padded to 8 MB"""
+    fmt = crm.LOGO_ITEM_FORMAT; isz = struct.calcsize(fmt); start = 64 + isz * len(pics); heads = b''; body = b''
+    for i, (name, data) in enumerate(pics):
+        nxt = 64 + isz * (i + 1) if i < len(pics) - 1 else 0
+        heads += struct.pack(fmt, crm.LOGO_ITEM_MAGIC, 0, len(data), start + len(body), 0, nxt, zlib.crc32(data) & 0xFFFFFFFF, i, 8, 0, 0, name)
+        body += data + b'\0' * (-len(data) % 16)
+    head = struct.pack('<Ii8sIII', 0, 2, b'AML_RES!', 64 + len(heads), len(pics), 16).ljust(64, b'\0')
+    return (head + heads + body).ljust(8 * 1024 * 1024, b'\xff')
+part = os.path.join(T, 'logo-partition')
+original = fake_partition([(b'bootup', b'BM' + b'\1' * 500), (b'upgrade_success', kiosk_pic), (b'upgrade_error', b'BM' + b'\2' * 300)])
+open(part, 'wb').write(original)
+crm.PERSIST_DIR = os.path.join(T, 'persist'); crm.BOOTLOGO_BACKUP = os.path.join(crm.PERSIST_DIR, 'bootlogo-original.bmp')
+crm.logo_device = lambda: contextlib.nullcontext(part)
+rc, out = run(crm.install_bootlogo, True); assert 'would show the RackThing logo' in out and open(part, 'rb').read() == original, out
+rc, out = run(crm.install_bootlogo, False); now = open(part, 'rb').read()
+pos, start, size, dcrc = crm.logo_entry(now)
+assert now[start:start + size] == ours and dcrc == zlib.crc32(ours) & 0xFFFFFFFF, 'picture and its checksum replaced'
+changed = [i for i in range(len(now)) if now[i] != original[i]]
+assert all(start <= i < start + size or pos + 24 <= i < pos + 28 for i in changed), 'nothing else in the partition changes'
+assert open(crm.BOOTLOGO_BACKUP, 'rb').read() == kiosk_pic and 'next start' in out
+rc, out = run(crm.install_bootlogo, False); assert 'already' in out and open(part, 'rb').read() == now, 'second run changes nothing'
+rc, out = run(crm.remove_bootlogo, True); assert 'would put the original back' in out and open(part, 'rb').read() == now
+rc, out = run(crm.remove_bootlogo, False)
+assert open(part, 'rb').read() == original and not os.path.exists(crm.BOOTLOGO_BACKUP), 'uninstall: every byte back'
+rc, out = run(crm.remove_bootlogo, False); assert out == '', 'nothing saved: nothing to do'
+# an unexpected picture (a portrait or custom image of another size), a missing or foreign partition: left alone
+odd = fake_partition([(b'upgrade_success', b'BM' + b'\0' * 1000)]); open(part, 'wb').write(odd)
+rc, out = run(crm.install_bootlogo, False); assert 'left as is' in out and open(part, 'rb').read() == odd and not os.path.exists(crm.BOOTLOGO_BACKUP)
+open(part, 'wb').write(b'\0' * 4096); rc, out = run(crm.install_bootlogo, False); assert 'not a logo partition' in out
+crm.logo_device = lambda: contextlib.nullcontext(None); rc, out = run(crm.install_bootlogo, False); assert 'no logo partition found' in out
+# only a real Car Thing install touches it, and --keep-boot-logo skips it
+src = open(NEW).read()
+assert "bootlogo=on_carthing and folder == CARTHING_DIR and not args.keep_boot_logo" in src
+assert src.index('remove_bootlogo(check)') < src.index('remove_autofix(check)\n        remove_zram'), 'restored before the saved copy is deleted'
+# finding the partition: the one whose first bytes say AML_RES!, through a device file made from sysfs numbers
+fresh = load(NEW, 'crm_logo'); sysd = os.path.join(T, 'sys-mmcblk0'); files = {}
+for n, head in [(1, b'\0' * 16), (4, b'leSelinux.......'), (7, original[:16]), (12, b'ANDROID!........')]:
+    os.makedirs(os.path.join(sysd, f'mmcblk0p{n}')); open(os.path.join(sysd, f'mmcblk0p{n}', 'dev'), 'w').write(f'179:{n}\n')
+    files[f'179:{n}'] = os.path.join(T, f'part{n}'); open(files[f'179:{n}'], 'wb').write(head)
+os.makedirs(os.path.join(sysd, 'queue'))  # not a partition
+fresh.LOGO_DISK = sysd; asked = []
+fresh.block_node = lambda name, majmin: asked.append(name) or contextlib.nullcontext(files[majmin])
+with fresh.logo_device() as dev: assert dev == files['179:7'], dev
+assert asked == ['mmcblk0p1', 'mmcblk0p12', 'mmcblk0p4', 'mmcblk0p7'], asked
+fresh.LOGO_DISK = os.path.join(T, 'no-such-disk')
+with fresh.logo_device() as dev: assert dev is None
+print('11 boot logo (only the picture changes, re-run, uninstall restores every byte, odd pictures left alone) OK')

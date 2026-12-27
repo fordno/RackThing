@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""RackThing installer (v1.14.0)
+"""RackThing installer (v1.16.0)
 
 Patches superbird-debian-kiosk v2.0 so that:
-  - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
-    hides the Home Assistant tabs
+  - A redesigned config page: the Car Thing with its live screen and clickable buttons on the left,
+    settings in tabs on the right (help under each one, a save bar), dark and light themes
+  - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m)
   - Top buttons load their site fullscreen in the kiosk tab
   - The back button closes an extra tab if one opened, otherwise steps back one page
-  - Web UI screen viewer follows a new "Web Viewer Orientation" setting
-  - Dark and light themes for the web UI, with a switch at the top right ("Config Page Theme" sets the
-    default; Original keeps the stock look)
+  - The config page's live screen follows a new "Live screen shape" setting
   - Home Assistant is optional: skipped without a token, unchanged with one
   - Knob site wheel: turning the knob shows a wheel of up to 8 sites over the page, pressing it opens the
     highlighted one; Button 5 is a Home button (the status board unless set otherwise)
@@ -20,11 +19,13 @@ Patches superbird-debian-kiosk v2.0 so that:
   - Chromium gets a small disk cache (the stock kiosk turns it off), so switching sites is faster
   - Low memory mode for the Car Thing's 490 MB: Chromium keeps fewer pages and processes in memory, and
     compressed swap in RAM (zram) stops the system thrashing on heavy sites
+  - Status board, alert banner and display health checks
+  - The RackThing logo on the Car Thing's boot screen (--keep-boot-logo leaves it as it is)
   - No extra packages (no xdotool); talks to Chromium DevTools with the Python standard library
 
 Run it on both devices:
   - Car Thing (/scripts): patches the kiosk, moves any site URLs out of the Home Assistant button
-    boxes, and restarts the kiosk
+    boxes, sets the boot logo, and restarts the kiosk
   - Host Pi: fixes the port forwards so the web UI and Car Thing SSH work over Ethernet as well as
     Wi-Fi, removes the LAN forward for Chromium DevTools (port 9223; --keep-devtools keeps it),
     and undoes any older version of this patch in /repo (the Car Thing never uses that copy)
@@ -44,14 +45,19 @@ After "Update to Latest" in the Host Maintenance Center, the services re-apply e
 them, run this again on both devices.
 """
 import argparse
+import base64
+import contextlib
 import hashlib
 import json
 import os
 import shutil
+import stat
+import struct
 import subprocess
 import sys
+import zlib
 
-VERSION = '1.15.0'
+VERSION = '1.16.0'
 MARKER = f'# rackthing {VERSION}'
 REPO = 'fordno/RackThing'  # for the update notice on the config page
 MARKER_PREFIXES = ('# rackthing ', '# carthing-rack-monitor ')  # the project's name before 1.11
@@ -3269,7 +3275,8 @@ def write_atomic(path: str, text: str, mode_from: str = None):
     os.replace(tmp, path)
 
 
-def install_files(folder: str, on_carthing: bool, check: bool, force: bool, restart: bool = True, autofix: bool = False) -> int:
+def install_files(folder: str, on_carthing: bool, check: bool, force: bool, restart: bool = True, autofix: bool = False,
+                  bootlogo: bool = False) -> int:
     print(f'RackThing {VERSION}: {"checking" if check else "installing"} in {folder}')
     plan = {}
     renderer_was_landscape = False
@@ -3306,6 +3313,8 @@ def install_files(folder: str, on_carthing: bool, check: bool, force: bool, rest
                 print(f'  config: would {note}')
             if folder == CARTHING_DIR:
                 install_zram(True)
+            if bootlogo:
+                install_bootlogo(True)
             if autofix:
                 print('  auto re-apply: would set up (re-applies after kiosk updates, checked at every boot)')
         print('Check only, nothing changed.')
@@ -3333,6 +3342,8 @@ def install_files(folder: str, on_carthing: bool, check: bool, force: bool, rest
             print(f'  config: {note}')
         if folder == CARTHING_DIR:
             install_zram(False)
+        if bootlogo:
+            install_bootlogo(False)
         if autofix:
             install_autofix(True)
         if restart:
@@ -3363,6 +3374,8 @@ def uninstall_files(folder: str, on_carthing: bool, check: bool) -> int:
             write_atomic(path, stock, mode_from=path)
         restored += 1
     if on_carthing:
+        if folder == CARTHING_DIR:
+            remove_bootlogo(check)  # before remove_autofix, which deletes the folder holding the saved original
         remove_autofix(check)
         remove_zram(check)
         if folder == CARTHING_DIR:
@@ -3732,6 +3745,264 @@ def kiosk_is_running() -> bool:
         return False
 
 
+# ---------------------------------------------------------------------------------------------
+# Car Thing boot logo: the RackThing logo in place of the kiosk image's Home Assistant icon
+# ---------------------------------------------------------------------------------------------
+
+# installer/bootlogo.bmp, compressed: 480x800 16-bit (R5G6B5), sideways like the kiosk's own so it's upright in landscape
+BOOTLOGO_Z = """
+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
+q08eWvxiNdlebzNbC4KM1X9WqRLkF+RXfkF+5RfkV35BfkF+5RfkV35BfkF+5RfkV35BfuUX5BfkV35BfuUX5BeQX5Bf+QX5lV8I
+at5dLE+t0KrHAAAAAAAAALLvxeCtiAZk1b0N5l+B/ALyC8gvyK/8gvwC8gvIL8gvIL+A/IL8yi/ILyC/gPyC/ALyC8gvyK/8gvwC
+8gvIL8gvIL+A/ALyC7W735udVi7KL9QiKjHZavIL8gvyK78gv/IL8gvyK78gv/IL8iu/IL8gv/IL8iu/IL8gv/IL8iu/IL/yC/IL
+8iu/IL/yC/ILPHSolJ0mvxCoPwnILyC/IL/yC/ILyC8gvyC/gPwC8gvyK78gv4D8AvIL8gvILyC/IL/yC/ILyC8gv5C6thOD8gs5
+tXv+1enP+1fu97f23N8lv5A0v7vnS/M7RgdbVuLX3xhamG07Ib+QPL9L7dj03YFm//a7R0qLvyy/UG9+l9rh8T1NuwsPtvz0wcNf
+lV9II7+758+Wn9/SjF/9ruPnT375zUf5LbS+0hne3tJhUDW/S+3qxMm2xv7mh/1ny49+71F+gXrzu3v+evmNocb94szIurlf/5r8
+Qpr5XWq3J8435C7cP/r4L8kvpJ3fxbvw7NhIur+1p2Xn5JO/I7+Qfn6X2tpzNzvS+qXnugemK/2G/EJj8rt7/pvZmV1p/M7zW76Z
+rfwL8guNyu9S2zn5XZ134YMHSlXPLr/QyPzunl+YXf1a0l/oCq5OhJ1bfqGx+V1qRy8luQvf7PhyKvy88guNz+/SXXh4b1DHTA35
+hZXL71K7dmlVd9xzjw0t3Ik+o/xCs/K7eBe+8+aBOGd+cDze+eQXmpffpfbl1Nbu2mdqyC9kIb+759fNfXyk2jlXdXfciH8m+YVm
+53ep/fzJv/c8ecaW3309W8tZ5BdWIr+LlXfmbh3vWna+F/bWeg75hZXJ71J79sap/l9mapwZr/14+YWk1s/Vn+DS/FIV2vNt1y4l
+OVp+IUhcv/XaVP0JXqpCe6yc5Lj1c2NDegGSe2HvwmwaGa69nS1/1O/6Q31udqw91/z0fjmV3upi+Ne2f+hP5Wamd8dol4sOQXr1
+bZJ8P07SFu6kXZsHCIL5gcpVbtJsx8qnvPVCQwwGPx5PY1Sp+jriRteXhsCoUgOyW5p/cNzVhcYbTn1UaWH2DWO90CR/69g8mV56
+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
+AAAAAAAAAAAAAAAAAAAAAMv9P6ZFqew=
+"""
+BOOTLOGO_ITEM = b'upgrade_success'  # the picture the kiosk's bootloader shows when it boots Debian
+BOOTLOGO_BACKUP = os.path.join(PERSIST_DIR, 'bootlogo-original.bmp')
+LOGO_DISK = '/sys/block/mmcblk0'
+LOGO_MAGIC = b'AML_RES!'
+LOGO_ITEM_FORMAT = '<IIIIIIIBBBB32s'  # magic, hcrc, size, start, end, next, dcrc, index, nums, type, comp, name
+LOGO_ITEM_MAGIC = 0x27051956
+LOGO_DCRC_AT = 24  # dcrc's place in an item header
+
+
+def bootlogo_image() -> bytes:
+    return zlib.decompress(base64.b64decode(''.join(BOOTLOGO_Z.split())))
+
+
+def bmp_shape(data: bytes):
+    if len(data) < 30 or data[:2] != b'BM':
+        return None
+    width, height, _planes, bpp = struct.unpack('<iiHH', data[18:30])
+    return width, abs(height), bpp
+
+
+def logo_entry(data: bytes):
+    """(header offset, data start, size, dcrc) of the boot picture in a logo partition"""
+    if data[8:16] != LOGO_MAGIC:
+        raise PatchError('not a logo partition')
+    pos, seen, size_item = 64, set(), struct.calcsize(LOGO_ITEM_FORMAT)
+    while True:
+        if pos in seen or pos + size_item > len(data):
+            raise PatchError('its picture list looks damaged')
+        seen.add(pos)
+        magic, _hcrc, size, start, _end, nxt, dcrc, _i, _n, _t, _c, name = struct.unpack_from(LOGO_ITEM_FORMAT, data, pos)
+        if magic != LOGO_ITEM_MAGIC or start + size > len(data):
+            raise PatchError('its picture list looks damaged')
+        if name.rstrip(b'\0') == BOOTLOGO_ITEM:
+            return pos, start, size, dcrc
+        if nxt == 0:
+            raise PatchError('no boot picture in it')
+        pos = nxt
+
+
+@contextlib.contextmanager
+def block_node(name: str, majmin: str):
+    """A device file for a partition: the Car Thing's /dev only has the whole disk"""
+    path = '/dev/' + name
+    if os.path.exists(path) and stat.S_ISBLK(os.stat(path).st_mode):
+        yield path
+        return
+    major, minor = (int(x) for x in majmin.split(':'))
+    os.makedirs(PERSIST_DIR, exist_ok=True)
+    node = os.path.join(PERSIST_DIR, '.logo-node')
+    if os.path.lexists(node):
+        os.remove(node)
+    os.mknod(node, 0o600 | stat.S_IFBLK, os.makedev(major, minor))
+    try:
+        yield node
+    finally:
+        os.remove(node)
+
+
+@contextlib.contextmanager
+def logo_device():
+    """The logo partition (the one that starts with AML_RES!), or None"""
+    names = sorted(os.listdir(LOGO_DISK)) if os.path.isdir(LOGO_DISK) else []
+    for name in names:
+        dev_file = os.path.join(LOGO_DISK, name, 'dev')
+        if not name.startswith('mmcblk0p') or not os.path.exists(dev_file):
+            continue
+        with block_node(name, (read(dev_file) or '').strip()) as node:
+            try:
+                with open(node, 'rb') as f:
+                    head = f.read(16)
+            except OSError:
+                continue
+            if head[8:16] == LOGO_MAGIC:
+                yield node
+                return
+    yield None
+
+
+def write_logo_picture(dev: str, pos: int, start: int, picture: bytes, dcrc: int) -> bool:
+    with open(dev, 'r+b') as f:
+        f.seek(start)
+        f.write(picture)
+        f.seek(pos + LOGO_DCRC_AT)
+        f.write(struct.pack('<I', dcrc))
+        f.flush()
+        os.fsync(f.fileno())
+    with open(dev, 'rb') as f:
+        f.seek(start)
+        return f.read(len(picture)) == picture
+
+
+def install_bootlogo(check: bool):
+    """Car Thing: show the RackThing logo while it boots. The original picture is saved for --uninstall"""
+    logo = bootlogo_image()
+    with logo_device() as dev:
+        if dev is None:
+            print('  boot logo: no logo partition found, left as is')
+            return
+        with open(dev, 'rb') as f:
+            data = f.read()
+        try:
+            pos, start, size, dcrc = logo_entry(data)
+        except PatchError as ex:
+            print(f'  boot logo: {ex}, left as is')
+            return
+        old = data[start:start + size]
+        if old == logo:
+            print('  boot logo: RackThing logo already')
+            return
+        if size != len(logo) or bmp_shape(old) != bmp_shape(logo):
+            print(f'  boot logo: the boot picture is {bmp_shape(old)}, not the landscape kiosk\'s, left as is')
+            return
+        if check:
+            print('  boot logo: would show the RackThing logo while it boots (original saved for --uninstall)')
+            return
+        os.makedirs(PERSIST_DIR, exist_ok=True)
+        with open(BOOTLOGO_BACKUP + '.new', 'wb') as f:
+            f.write(old)
+        os.replace(BOOTLOGO_BACKUP + '.new', BOOTLOGO_BACKUP)
+        new_dcrc = zlib.crc32(logo) & 0xFFFFFFFF if dcrc == zlib.crc32(old) & 0xFFFFFFFF else dcrc
+        if write_logo_picture(dev, pos, start, logo, new_dcrc):
+            print('  boot logo: the RackThing logo shows from the next start (--keep-boot-logo skips this)')
+        else:
+            print('  boot logo: WARNING the new picture did not read back the same. Run the installer again')
+
+
+def remove_bootlogo(check: bool):
+    if not os.path.exists(BOOTLOGO_BACKUP):
+        return
+    with open(BOOTLOGO_BACKUP, 'rb') as f:
+        original = f.read()
+    logo = bootlogo_image()
+    with logo_device() as dev:
+        if dev is None:
+            print('  boot logo: no logo partition found, left as is')
+            return
+        with open(dev, 'rb') as f:
+            data = f.read()
+        try:
+            pos, start, size, dcrc = logo_entry(data)
+        except PatchError as ex:
+            print(f'  boot logo: {ex}, left as is')
+            return
+        if data[start:start + size] != logo or len(original) != size:
+            print('  boot logo: not the RackThing logo any more, left as is')
+            return
+        if check:
+            print('  boot logo: would put the original back')
+            return
+        new_dcrc = zlib.crc32(original) & 0xFFFFFFFF if dcrc == zlib.crc32(logo) & 0xFFFFFFFF else dcrc
+        if write_logo_picture(dev, pos, start, original, new_dcrc):
+            os.remove(BOOTLOGO_BACKUP)
+            print('  boot logo: original put back')
+        else:
+            print('  boot logo: WARNING the original did not read back the same. Run the uninstall again')
+
+
 def reapply(folder: str, on_carthing: bool) -> int:
     """Run by the auto re-apply service: do nothing if everything is already in place"""
     if on_carthing:
@@ -3751,6 +4022,7 @@ def main():
     ap.add_argument('--force', action='store_true', help='Car Thing: replace kiosk files even if something else changed them')
     ap.add_argument('--target', help='patch this kiosk scripts folder instead of detecting the device')
     ap.add_argument('--no-autofix', action='store_true', help='skip the service that re-applies changes after kiosk updates')
+    ap.add_argument('--keep-boot-logo', action='store_true', help='Car Thing: leave the boot logo as it is')
     ap.add_argument('--reapply', action='store_true', help=argparse.SUPPRESS)  # used by that service
     ap.add_argument('--version', action='version', version=VERSION)
     args = ap.parse_args()
@@ -3763,7 +4035,8 @@ def main():
     if args.target or on_carthing:
         if args.uninstall:
             return uninstall_files(folder, on_carthing, args.check)
-        return install_files(folder, on_carthing, args.check, args.force, autofix=autofix)
+        return install_files(folder, on_carthing, args.check, args.force, autofix=autofix,
+                             bootlogo=on_carthing and folder == CARTHING_DIR and not args.keep_boot_logo)
     if args.uninstall:
         return host_uninstall(args.check)
     return host_install(args.check, args.keep_devtools, autofix=autofix)

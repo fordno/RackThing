@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.16.0 (2026-12-27)
+- **RackThing boot logo**: the Car Thing shows the RackThing logo while it starts, in place of the kiosk image's
+  Home Assistant icon. The installer replaces only the boot picture in the logo partition, after checking it's the
+  landscape kiosk's; the original is saved and `--uninstall` puts it back. `--keep-boot-logo` skips it
+- The installer's own description is up to date with 1.15.0's config page
+
 ## 1.15.0 (2026-12-27)
 - **Redesigned config page.** The Car Thing is on the left: a bigger live view of its screen inside a drawing of
   the device, where clicking Buttons 1-5, the knob and the back button presses them. Device actions and logs sit

@@ -5,7 +5,7 @@ See the main [README](../README.md#install) for how to copy and run it.
 
 - **Car Thing:** changes six files of [superbird-debian-kiosk](https://github.com/bishopdynamics/superbird-debian-kiosk)
   **v2.0 / v2.0.1** (`config_schema.py`, `page_renderer.py`, `mod_buttons.py`, `mod_chromium.py`, `mod_webserver.py`,
-  `setup_backlight.sh`), adds a compressed swap service, and restarts the kiosk.
+  `setup_backlight.sh`), adds a compressed swap service, sets the boot logo, and restarts the kiosk.
 - **Host Pi:** edits `/etc/iptables/rules.v4` (backup in `rules.v4.crm-backup`):
   - The kiosk's setup forwards ports only from `wlan0`, so on Ethernet the web UI and port 2022
     refuse connections. Each forward is changed to "any interface except the Car Thing's USB link".
@@ -43,12 +43,17 @@ See the main [README](../README.md#install) for how to copy and run it.
 | Home & Browser, **Browser cache** | 64 MB by default in `/var/cache/crm-chromium` (the stock kiosk runs Chromium with no disk cache, so every site switch downloads everything again). 0 turns it off. Takes effect when the kiosk restarts |
 | Home & Browser, **Low memory mode** | On by default. Chromium stops keeping the previous site in memory after a switch (Back reloads it), runs sites in at most two page processes instead of one per site, and uses its low-end device mode. Also fixes a stock bug: the kiosk passed `--disable-features` twice and Chromium only honours the last one |
 | Home & Browser, **Compressed swap in RAM** | 256 by default: `crm-zram.service` sets up zram, so memory pressure squeezes pages in RAM instead of thrashing the storage (on Home Assistant the stock kiosk dropped to 50 MB free with the kernel's memory reclaimer at 73% CPU). 0 turns it off. Takes effect after a reboot |
+| Boot logo | The RackThing logo while the Car Thing starts, in place of the kiosk image's Home Assistant icon (picture below). The installer finds the logo partition (the one starting `AML_RES!`) and replaces only the boot picture, after checking it's the landscape kiosk's 480×800 one; anything else is left alone. The original picture is saved in `/opt/carthing-rack-monitor`, and `--uninstall` puts it back. Kiosk updates don't touch it. `--keep-boot-logo` skips this |
 | Backlight script | Checks the display state once a second instead of 5 times (each check starts three programs); wake-up after screen sleep can take up to a second |
 | Screen, **Rotation** | Hint added: on the landscape image choose Clockwise. On install, a landscape image with Rotation still on None is switched to Clockwise, because the kiosk rewrites its X config from this setting whenever a Screen setting is saved, and None turns the screen portrait |
 | Screen, **Brightness** | Shown as a percentage. Tops out at 255 (100%): the stock 256 means "off" to the backlight |
 | Home Assistant | Skipped when no token is set, so the buttons still start |
 | Buttons on the config page's Car Thing | Hover one to see which site it loads |
 | Browser DevTools page | Its link is hidden, since the host installer removes its port forward. **Home & Browser → Show the Browser DevTools link** adds it under Logs (it also needs the host installer's `--keep-devtools`) |
+
+The boot logo, on the Car Thing's 800×480 screen:
+
+![RackThing boot logo](../docs/images/boot-logo.png)
 
 The browser is controlled through Chromium's DevTools port on the Car Thing (127.0.0.1:9222)
 using only the Python standard library, so nothing else needs installing.
@@ -93,6 +98,7 @@ sudo python3 rackthing_install.py --uninstall      undo (original kiosk files / 
 sudo python3 rackthing_install.py --keep-devtools  host: keep the DevTools forward (port 9223)
 sudo python3 rackthing_install.py --force          Car Thing: replace kiosk files something else changed
 sudo python3 rackthing_install.py --no-autofix     don't set up the automatic re-apply service
+sudo python3 rackthing_install.py --keep-boot-logo Car Thing: leave the boot logo as it is
 sudo python3 rackthing_install.py --target DIR     patch a scripts folder somewhere else
 ```
 

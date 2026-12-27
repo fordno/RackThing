@@ -27,6 +27,7 @@ RackThing's installer adds these to the [superbird-debian-kiosk](https://github.
   screen at night, and the back button dismisses it
 - **Display health:** a warning if the Car Thing runs low on memory, and an automatic reload if the
   page stops responding
+- **RackThing boot logo** on the Car Thing's start-up screen, in place of the kiosk image's Home Assistant icon
 - **A redesigned config page:** the Car Thing on the left with a live view of its screen (click its buttons
   and knob to press them), settings on the right with help under each one, and a save bar that shows what
   you've changed. Dark and light themes, and it works on a phone
