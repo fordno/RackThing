@@ -57,7 +57,8 @@ cfg.set('ha_token', '')
 links = pr.render_pagelinks(); assert 'Browser DevTools' not in links and 'Home' in links, 'DevTools link hidden by default'
 cfg.set('show_devtools_link', True); assert 'Browser DevTools' in pr.render_pagelinks(); cfg.set('show_devtools_link', False)
 assert 'show_devtools_link' in cfg.renderer.render_form()
-js2 = json.loads(configmod.Config.config_urlquery_to_json(urlencode({'show_devtools_link': 'on'}))); assert js2['show_devtools_link'] is True
+f2 = {k: v for k, v in cfg.config.items() if v not in ('', False)}; f2['show_devtools_link'] = 'on'
+js2 = json.loads(configmod.Config.config_urlquery_to_json(urlencode(f2))); assert js2['show_devtools_link'] is True
 print('page renderer OK (viewer, titles, HA toggle, DevTools link)')
 
 # --- fake Chromium DevTools (HTTP + websocket on one port)
