@@ -77,5 +77,9 @@ build plate only, front face down. About 38 g and 1 h 15 min.
 - Scripts and docs in this repo: MIT (see [`LICENSE`](LICENSE))
 - Faceplate design (`cad/`): CC BY-NC 4.0, an original design by fordno
 
+**How this was made:** The faceplate is my own design in Fusion 360. The patch scripts and
+documentation were written with help from Claude (Anthropic) and tested by me on the actual
+hardware. Every fix in `docs/troubleshooting.md` comes from a real problem I hit during the build.
+
 Not affiliated with or endorsed by Spotify. "Spotify" and "Car Thing" are trademarks of Spotify AB.
 Back up your Car Thing before flashing it.
