@@ -23,10 +23,12 @@ See the main [README](../README.md#install) for how to copy and run it.
 | Config page look | Dark and light themes, with a **Light mode** switch at the top right of every page (remembered per browser). Tabs size to their names so none wrap onto two lines |
 | Top buttons | Load that button's site in the kiosk tab, fullscreen. A button with no site uses its Home Assistant setting (Home Assistant Buttons tab), as before |
 | Button next to knob | Browser back: closes an extra tab if a link opened one, otherwise goes back one page |
-| Knob | Home Assistant light control if Home Assistant is set up. Otherwise **Knob turn** on Kiosk Sites: Nothing or Cycle sites (the site changes once the knob stops for a moment; a fast spin skips ahead several sites) |
-| Kiosk Sites, **Knob press** | **Home page** (default): pressing the knob goes back to the Browser URL, the page the kiosk starts on. Or Nothing. Ignored while Home Assistant is set up |
+| Knob | Home Assistant light control if Home Assistant is set up. Otherwise **Knob** on Kiosk Sites: **Site wheel** (default) or Nothing |
+| Site wheel | Turn: a wheel of up to 8 sites appears over the page (Buttons 1-4, then **Wheel-only site 1-4**) and the highlight moves. Press: open the highlighted site (or open the wheel if it's closed). Back, a top button, or 5 seconds without input: close it. Labels and icons come from each site's page title and icon, remembered in `/etc/kiosk/crm_sites.json` once the site has been shown |
+| Kiosk Sites, **Button 5 (far right)** | **Home** (default): back to the Browser URL, the page the kiosk starts on. Or **Site**: the Button 5 site |
 | Kiosk Sites, **Return to home page after** | Minutes (0 = off): back to the Browser URL. Counts from the last button press or page change, so it doesn't interrupt someone using the touchscreen |
 | Screen, **Night Schedule** | Off, Dim or Backlight off, between **Night Starts** and **Night Ends** (24-hour HH:MM; can cross midnight). **Night Brightness** for Dim. Any button press brightens the screen for 2 minutes |
+| Screen, **Screen Rotation** | Hint added: on the landscape image choose Clockwise. On install, a landscape image with Screen Rotation still on None is switched to Clockwise, because the kiosk rewrites its X config from this setting whenever a Screen setting is saved, and None turns the screen portrait |
 | Screen, **Screen Brightness** | Slider tops out at 255. The stock 256 means "off" to the backlight |
 | Home Assistant | Skipped when no token is set, so the buttons still start |
 | Button simulator on the config page | Hover a number to see which site it loads |

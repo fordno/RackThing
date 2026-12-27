@@ -17,6 +17,10 @@ kiosk's own config page:
 |---|---|
 | ![Config page, dark theme](docs/images/config-dark.png) | ![Config page, light theme](docs/images/config-light.png) |
 
+The knob wheel, drawn over whatever page is showing (test render):
+
+![Knob site wheel](docs/images/knob-wheel.png)
+
 ## What's in this repo
 
 | Folder | Contents |
@@ -76,12 +80,13 @@ build plate only, front face down. About 38 g and 1 h 15 min.
   - A **Show Home Assistant settings** switch that hides the Home Assistant tabs when you don't use it
   - Dark and light themes for the config page, with a switch at the top right (or the original look, under **Screen**)
   - Home Assistant is optional: skipped without a token, and the knob and buttons work as before with one
-  - **Knob press goes to the home page** (the Browser URL), when Home Assistant isn't set up
+  - **Knob site wheel:** turn the knob to bring up a wheel of up to 8 sites over the page (Buttons 1-4
+    plus up to 4 wheel-only sites), press it to open the highlighted one, Back to cancel. Labels and
+    icons are learned from each site's page title and icon
+  - **Button 5 is a Home button** (back to the Browser URL), or can be given its own site
   - Rack display extras, all off until you turn them on:
     - **Return to the home page** (the Browser URL) after a set number of minutes with no button
       presses or page changes
-    - **Knob turn cycles through your sites** (without Home Assistant; scrolling with the knob
-      stutters without GPU acceleration, so touch is used for scrolling)
     - **Night schedule** that dims the screen or turns the backlight off between two times; any
       button press brightens it for 2 minutes
   - Screen Brightness slider tops out at 255 (the stock 256 turns the screen off)

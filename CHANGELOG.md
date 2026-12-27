@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.0 (2026-12-26)
+- **Knob site wheel** replaces Cycle sites: turning the knob shows a wheel of up to 8 sites over the page
+  (Buttons 1-4 plus new **Wheel-only site 1-4** fields), pressing the knob opens the highlighted site, Back
+  cancels, and it closes by itself after 5 s. Drawn by a background worker, so the buttons never wait on it.
+  Labels and icons are learned from each site's page title and icon
+- **Button 5 (far right)** is a Home button by default (back to the Browser URL), or can be set to a site;
+  the Knob press setting is gone (the knob now picks from the wheel)
+- Fix (upstream): on the landscape image, saving **Allow Screen Sleep** or another Screen setting turned the
+  screen portrait. The installer sets **Screen Rotation** to Clockwise on landscape images, and the setting
+  now says so
+- Settings moved over on install: Knob "Cycle sites" becomes "Site wheel"; the old Knob press setting is removed
+
 ## 1.7.1 (2026-12-26)
 - Fix: spinning the knob with **Cycle sites** froze the kiosk. Each click started a page load and held up the
   button handler, so a fast spin queued up many loads. The knob now counts clicks and loads one site once

@@ -18,7 +18,7 @@ import config as configmod
 configmod.CONFIG_FOLDER = configmod.Path(tempfile.mkdtemp())
 cfg = configmod.Config(log)
 form = cfg.renderer.render_form()
-for want in ['Kiosk Sites', 'Home Assistant Buttons', 'knob_press', 'Return to home page after', 'site_button_1', 'site_button_5', 'Button 5 (recessed m)', 'esc_action', 'viewer_orientation', 'Landscape']:
+for want in ['Kiosk Sites', 'Home Assistant Buttons', 'button5_action', 'Button 5 (far right)', 'wheel_site_4', 'Site wheel', 'Return to home page after', 'site_button_1', 'site_button_5', 'esc_action', 'viewer_orientation', 'Landscape']:
     assert want in form, want
 # form round trip: what the page posts
 from urllib.parse import urlencode
@@ -139,32 +139,59 @@ b.kiosk_id = None; b.current_home = 'http://one.lan/'
 cfg.set('site_button_1', 'http://one.lan/'); cfg.set('site_button_2', 'http://two.lan/'); cfg.set('site_button_3', '')
 cfg.set('site_button_4', ''); cfg.set('site_button_5', 'http://five.lan/'); cfg.set('room_scene_2', '')
 # knob does nothing unless set to cycle
-state['calls'].clear(); b.crm_last_knob = 0; b.handle_button('RIGHT'); assert not state['calls']
-cfg.set('knob_action', 'cycle'); b.crm_knob_settle = 0.05
+cfg.set('knob_action', 'none'); b.wheel_close(); _tk0 = __import__('time'); _tk0.sleep(0.3)
+state['calls'].clear(); b.handle_button('RIGHT'); b.handle_button('ENTER'); _tk0.sleep(0.3); assert not state['calls'] and not b.crm_wheel_open, 'knob set to Nothing does nothing'
 import time as _tk
-def spin(*steps):
-    for st in steps: b.handle_button('RIGHT' if st > 0 else 'LEFT')
-    _tk.sleep(0.25)
-state['calls'].clear(); spin(1); assert b.current_home == 'http://two.lan/', b.current_home
-spin(1); assert b.current_home == 'http://five.lan/'
-spin(1); assert b.current_home == 'http://one.lan/', 'wraps around'
-spin(-1); assert b.current_home == 'http://five.lan/'
-# fast spin: 7 clicks right = one page load, landing 7 sites on (7 % 3 = 1 -> one.lan)
-state['calls'].clear(); spin(1, 1, 1, 1, 1, 1, 1)
-navs = [c for c in state['calls'] if c[0] == 'cdp' and c[2] == 'Page.navigate']
-assert len(navs) == 1 and b.current_home == 'http://one.lan/', (navs, b.current_home)
-# back and forth that cancels out: no page load at all
-state['calls'].clear(); spin(1, -1, 1, -1); assert not [c for c in state['calls'] if c[0] == 'cdp'], 'net zero spin does nothing'
-# the button handler never waits on a page load during a spin
-t0 = _tk.monotonic()
-for _ in range(20): b.handle_button('RIGHT')
-assert _tk.monotonic() - t0 < 0.5, 'knob clicks are handled instantly'
-_tk.sleep(0.25); b.open_site('http://five.lan/')
+def settle(): _tk.sleep(0.3)
+def evals(): return [c[3]['expression'] for c in state['calls'] if c[0] == 'cdp' and c[2] == 'Runtime.evaluate']
+def navs(): return [c[3]['url'] for c in state['calls'] if c[0] == 'cdp' and c[2] == 'Page.navigate']
+cfg.set('knob_action', 'wheel'); cfg.set('site_button_3', ''); cfg.set('site_button_4', '')
+cfg.set('wheel_site_1', 'http://w1.lan/'); cfg.set('wheel_site_2', 'http://one.lan/')  # duplicate is skipped
+assert b.wheel_urls() == ['http://one.lan/', 'http://two.lan/', 'http://w1.lan/'], b.wheel_urls()
+b.open_site('http://one.lan/'); settle(); state['calls'].clear()
+b.handle_button('RIGHT'); settle()                       # first turn opens the wheel on the current site
+assert b.crm_wheel_open and b.crm_wheel_index == 0 and not navs() and evals() and '"sel": 0' in evals()[-1]
+for k in ['RIGHT', 'RIGHT', 'RIGHT', 'LEFT']: b.handle_button(k)
+settle(); assert b.crm_wheel_index == 2 and '"sel": 2' in evals()[-1] and not navs(), 'turning only moves the highlight'
+b.handle_button('ENTER'); settle()
+assert navs() == ['http://w1.lan/'] and not b.crm_wheel_open and b.current_home == 'http://w1.lan/' and '(null)' in evals()[-1]
+# back cancels
+state['calls'].clear(); b.handle_button('RIGHT'); b.handle_button('RIGHT'); b.handle_button('ESC'); settle()
+assert not b.crm_wheel_open and not navs() and b.current_home == 'http://w1.lan/' and '(null)' in evals()[-1]
+# knob press with the wheel closed opens it; pressing again on the current site loads nothing
+state['calls'].clear(); b.handle_button('ENTER'); settle(); assert b.crm_wheel_open and b.crm_wheel_index == 2
+b.handle_button('ENTER'); settle(); assert not b.crm_wheel_open and not navs()
+# closes by itself after a quiet spell
+b.WHEEL_TIMEOUT = 0.2; b.handle_button('RIGHT'); _tk.sleep(0.5); assert not b.crm_wheel_open, 'wheel timed out'
+b.WHEEL_TIMEOUT = 5.0
+# a top button closes the wheel and does its own job
+state['calls'].clear(); b.handle_button('RIGHT'); b.handle_button('2'); settle()
+assert not b.crm_wheel_open and navs() == ['http://two.lan/']
+# a fast spin never waits on the browser and loads nothing
+state['calls'].clear(); t0 = _tk.monotonic()
+for _ in range(25): b.handle_button('RIGHT')
+assert _tk.monotonic() - t0 < 0.5 and not navs(); b.handle_button('ESC'); settle()
+# at most 8 sites
+for n in '1234': cfg.set(f'wheel_site_{n}', f'http://extra{n}.lan/')
+cfg.set('site_button_3', 'http://three.lan/'); cfg.set('site_button_4', 'http://four.lan/')
+assert len(b.wheel_urls()) == 8 and b.wheel_urls()[-1] == 'http://extra4.lan/'
+cfg.set('wheel_site_1', 'http://w1.lan/')
+for n in '234': cfg.set(f'wheel_site_{n}', '')
+cfg.set('site_button_3', ''); cfg.set('site_button_4', '')
+# page titles and icons become the wheel labels; odd titles stay text
+b.learn_site({'url': 'http://w1.lan/status/rack', 'title': 'W <b>One</b>', 'faviconUrl': 'http://w1.lan/f.ico'})
+b.learn_site({'url': 'http://two.lan/', 'title': 'http://two.lan/', 'faviconUrl': 'javascript:alert(1)'})
+assert b.wheel_entry('http://w1.lan/') == {'name': 'W <b>One</b>', 'icon': 'http://w1.lan/f.ico'}
+assert b.wheel_entry('http://two.lan/') == {'name': 'two.lan', 'icon': ''}, b.wheel_entry('http://two.lan/')
+assert json.load(open(b.site_info_path()))['http://w1.lan/']['title'] == 'W <b>One</b>'
+b2w = mod_buttons.Buttons(cfg, log); assert b2w.wheel_entry('http://w1.lan/')['name'] == 'W <b>One</b>', 'names survive a restart'
+print('knob site wheel OK')
+b.open_site('http://five.lan/'); settle()
 assert b.kiosk_id == 'K'
 # kiosk tab tracked by id even when a newer tab shows the same site
 state['tabs'].insert(0, {'id': 'N', 'type': 'page', 'url': 'http://five.lan/sub'}); state['calls'].clear()
 b.handle_button('ESC'); assert ('close', 'N') in state['calls'] and [t['id'] for t in state['tabs']] == ['K'], state['calls']
-print('knob cycling + kiosk tab tracking OK')
+print('kiosk tab tracking OK')
 
 # home return
 import time as _t
@@ -184,11 +211,11 @@ b.crm_tick(5100.0 + 121); assert b.current_home == 'http://home.lan/'
 cfg.set('home_return_minutes', 0)
 print('home return OK')
 
-# knob press: home page (Browser URL) by default, nothing when set to Nothing
-b.open_site('http://two.lan/'); b.handle_button('ENTER'); assert b.current_home == 'http://home.lan/', 'knob press goes home'
-b.open_site('http://two.lan/'); cfg.set('knob_press', 'none'); b.handle_button('ENTER'); assert b.current_home == 'http://two.lan/'
-cfg.set('knob_press', 'home')
-print('knob press home OK')
+# Button 5: Home by default, or its own site
+b.open_site('http://two.lan/'); b.handle_button('m'); assert b.current_home == 'http://home.lan/', 'button 5 goes home'
+cfg.set('button5_action', 'site'); cfg.set('site_button_5', 'http://five.lan/'); b.handle_button('m'); assert b.current_home == 'http://five.lan/'
+cfg.set('button5_action', 'home')
+print('button 5 home OK')
 
 # night schedule
 calls = []

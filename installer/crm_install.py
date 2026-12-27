@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""carthing-rack-monitor installer (v1.7.1)
+"""carthing-rack-monitor installer (v1.8.0)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -10,9 +10,10 @@ Patches superbird-debian-kiosk v2.0 so that:
   - Dark and light themes for the web UI, with a switch at the top right ("Config Page Theme" sets the
     default; Original keeps the stock look)
   - Home Assistant is optional: skipped without a token, unchanged with one
-  - Rack display extras: knob press goes to the home page (the Browser URL); off until set: return to
-    the home page after a quiet spell, knob turn steps through the sites, night schedule that dims or
-    turns off the backlight
+  - Knob site wheel: turning the knob shows a wheel of up to 8 sites over the page, pressing it opens the
+    highlighted one; Button 5 is a Home button (back to the Browser URL)
+  - Rack display extras, off until set: return to the home page after a quiet spell, night schedule that
+    dims or turns off the backlight
   - Screen Brightness slider tops out at 255 (the stock 256 turns the backlight off)
   - No extra packages (no xdotool); talks to Chromium DevTools with the Python standard library
 
@@ -45,7 +46,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.7.1'
+VERSION = '1.8.0'
 MARKER = f'# carthing-rack-monitor {VERSION}'
 MARKER_PREFIX = '# carthing-rack-monitor '
 STOCK_SUFFIX = '.crm-stock'
@@ -64,6 +65,7 @@ HOST_REPO = '/repo'
 HOST_DIR = '/repo/files/data/scripts'
 CONFIG_JSON = '/etc/kiosk/config.json'
 RULES_V4 = '/etc/iptables/rules.v4'
+XORG_CONF = '/etc/X11/xorg.conf'
 DEVTOOLS_PORT = '9223'
 
 # what the 0.1 patches left in place (used to recognise a file we may replace)
@@ -107,8 +109,19 @@ SITE_CATEGORY = '''    {
         'label': 'Kiosk Sites',
         'description': 'Give each top button a site to show fullscreen in the kiosk. Empty buttons fall back to Home Assistant (Home Assistant Buttons tab)',
         'parameters': [
-''' + ''.join(site_param(n, f'Button {n}') for n in '1234') + site_param('5', 'Button 5') .replace(
-    '"label": "Button 5"', '"label": "Button 5 (recessed m)"') + '''            {
+''' + ''.join(site_param(n, f'Button {n}') for n in '1234') + '''            {
+                "name": "button5_action",
+                "label": "Button 5 (far right)",
+                "tooltip": "Home: back to the Browser URL, the page the kiosk starts on. Site: the Button 5 site below",
+                "default": "home",
+                "type": "select",
+                "variant": "dropdown",
+                "select_values": {
+                    "home": "Home",
+                    "site": "Site"
+                }
+            },
+''' + site_param('5', 'Button 5 site').replace('when button 5 site is pressed', 'when Button 5 is pressed (Button 5 set to Site)') + '''            {
                 "name": "esc_action",
                 "label": "Button next to knob",
                 "tooltip": "Browser back: close an extra tab, otherwise go back one page. Home Assistant: call the scene set on the Knob tab",
@@ -122,27 +135,43 @@ SITE_CATEGORY = '''    {
             },
             {
                 "name": "knob_action",
-                "label": "Knob turn",
-                "tooltip": "Cycle sites: turning the knob steps through the sites above. Ignored while Home Assistant is set up (the knob controls its light)",
-                "default": "none",
+                "label": "Knob",
+                "tooltip": "Site wheel: turn the knob to show a wheel of sites (Buttons 1-4 plus the wheel-only sites below) and move between them; press it to open the highlighted site. Back closes the wheel. Ignored while Home Assistant is set up (the knob controls its light)",
+                "default": "wheel",
                 "type": "select",
                 "variant": "dropdown",
                 "select_values": {
-                    "none": "Nothing",
-                    "cycle": "Cycle sites"
+                    "wheel": "Site wheel",
+                    "none": "Nothing"
                 }
             },
             {
-                "name": "knob_press",
-                "label": "Knob press",
-                "tooltip": "Home page: pressing the knob goes back to the Browser URL (the page the kiosk starts on). Ignored while Home Assistant is set up (the knob toggles its light)",
-                "default": "home",
-                "type": "select",
-                "variant": "dropdown",
-                "select_values": {
-                    "home": "Home page",
-                    "none": "Nothing"
-                }
+                "name": "wheel_site_1",
+                "label": "Wheel-only site 1",
+                "tooltip": "Extra site for the knob wheel (not on a button). Full URL, or leave empty. The wheel shows up to 8 sites",
+                "default": "",
+                "type": "str"
+            },
+            {
+                "name": "wheel_site_2",
+                "label": "Wheel-only site 2",
+                "tooltip": "Extra site for the knob wheel (not on a button). Full URL, or leave empty. The wheel shows up to 8 sites",
+                "default": "",
+                "type": "str"
+            },
+            {
+                "name": "wheel_site_3",
+                "label": "Wheel-only site 3",
+                "tooltip": "Extra site for the knob wheel (not on a button). Full URL, or leave empty. The wheel shows up to 8 sites",
+                "default": "",
+                "type": "str"
+            },
+            {
+                "name": "wheel_site_4",
+                "label": "Wheel-only site 4",
+                "tooltip": "Extra site for the knob wheel (not on a button). Full URL, or leave empty. The wheel shows up to 8 sites",
+                "default": "",
+                "type": "str"
             },
             {
                 "name": "home_return_minutes",
@@ -252,6 +281,10 @@ def patch_config_schema(src: str) -> str:
                     "max": 255,
                     "step": 5
                 }''', 'schema brightness')
+    # Screen Rotation: the landscape image rotates in its own X config, which the kiosk overwrites from this setting
+    src = sub(src, '"tooltip": "Rotate the screen 90deg CW or CCW, or upside-down",',
+              '"tooltip": "Landscape image: choose Clockwise, or the screen turns portrait the next time a Screen setting is saved. Rotate the screen 90deg CW or CCW, or upside-down",',
+              'schema rotation tooltip')
     # viewer setting at the end of the Screen tab (after Screen Rotation)
     src = sub(src, '''                    "UD": "Upside-Down"
                 }
@@ -587,9 +620,12 @@ BUTTON_METHODS = r'''
             header = bytearray([0x81])
             if len(payload) < 126:
                 header.append(0x80 | len(payload))
-            else:
+            elif len(payload) < 65536:
                 header.append(0x80 | 126)
                 header += struct.pack('>H', len(payload))
+            else:
+                header.append(0x80 | 127)
+                header += struct.pack('>Q', len(payload))
             sock.sendall(bytes(header) + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
             sock.settimeout(1)  # the command is sent; don't hold up the buttons waiting for the reply
             try:
@@ -634,16 +670,7 @@ BUTTON_METHODS = r'''
         except Exception as ex:
             self.log.warning(f'Back button failed: {ex}')
 
-    # ---- carthing-rack-monitor: rack display features (home return, knob cycling, night schedule) ----
-
-    def site_list(self) -> list:
-        """The sites set on the Kiosk Sites tab, in button order"""
-        sites = []
-        for n in '12345':
-            site = str(self.cfg(f'site_button_{n}', '') or '').strip()
-            if site.startswith(('http://', 'https://')):
-                sites.append(site)
-        return sites
+    # ---- carthing-rack-monitor: rack display features (home button, knob wheel, home return, night schedule) ----
 
     def home_site(self) -> str:
         """The home page: the Browser URL, which the kiosk loads when it starts"""
@@ -654,33 +681,145 @@ BUTTON_METHODS = r'''
         if home.startswith(('http://', 'https://')):
             self.open_site(home)
 
-    def knob_cycle(self, step: int):
-        """Knob turn: count the clicks, and load one site once the knob has stopped for a moment.
-        Loading a page per click backed up the button queue and froze the kiosk on a fast spin."""
-        self.crm_knob_steps += step
-        if self.crm_knob_timer is not None:
-            self.crm_knob_timer.cancel()
-        self.crm_knob_timer = threading.Timer(self.crm_knob_settle, self.knob_settle)
-        self.crm_knob_timer.daemon = True
-        self.crm_knob_timer.start()
+    # ---- knob site wheel ----
 
-    def knob_settle(self):
+    WHEEL_MAX = 8
+    WHEEL_TIMEOUT = 5.0  # seconds without knob input before the wheel closes on its own
+
+    def wheel_urls(self) -> list:
+        """Buttons 1-4 sites, then the wheel-only sites; no repeats, at most 8"""
+        urls = []
+        keys = [f'site_button_{n}' for n in '1234'] + [f'wheel_site_{n}' for n in '1234']
+        for key in keys:
+            url = str(self.cfg(key, '') or '').strip()
+            if url.startswith(('http://', 'https://')) and url not in urls:
+                urls.append(url)
+        return urls[:self.WHEEL_MAX]
+
+    def site_info_path(self) -> str:
+        config_file = getattr(self.config, 'config_file', None)
+        folder = os.path.dirname(str(config_file)) if config_file else '/etc/kiosk'
+        return os.path.join(folder, 'crm_sites.json')
+
+    def load_site_info(self) -> dict:
+        try:
+            with open(self.site_info_path(), 'rt', encoding='utf-8') as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def learn_site(self, tab: dict):
+        """Remember the page title and icon of a wheel site when it's on screen, for the wheel labels"""
+        url = str(tab.get('url', ''))
+        match = ''
+        for site in self.wheel_urls():
+            base = site.rstrip('/')
+            if url.startswith(base) and len(base) > len(match):
+                match = site
+        if not match:
+            return
+        title = str(tab.get('title', '') or '').strip()
+        icon = str(tab.get('faviconUrl', '') or '').strip()
+        if not title or title == url or title.startswith(('http://', 'https://')):
+            title = ''
+        if not icon.startswith(('http://', 'https://', 'data:image/')) or len(icon) > 20000:
+            icon = ''
+        old = self.crm_sites.get(match, {})
+        new = {'title': title[:60] or old.get('title', ''), 'icon': icon or old.get('icon', '')}
+        if new != old:
+            self.crm_sites[match] = new
+            try:
+                with open(self.site_info_path(), 'wt', encoding='utf-8') as f:
+                    json.dump(self.crm_sites, f)
+            except OSError as ex:
+                self.log.debug(f'Could not save site names: {ex}')
+
+    def wheel_entry(self, url: str) -> dict:
+        info = self.crm_sites.get(url, {})
+        name = info.get('title') or urllib.parse.urlsplit(url).hostname or url
+        return {'name': name, 'icon': info.get('icon', '')}
+
+    def wheel_draw(self):
+        """Queue the wheel picture for the drawing worker (the newest picture wins)"""
+        state = None
+        if self.crm_wheel_open:
+            state = {
+                'sites': [self.wheel_entry(u) for u in self.crm_wheel_urls],
+                'sel': self.crm_wheel_index,
+                'hint': 'press knob to go  \u00b7  back to cancel',
+            }
+        with self.crm_wheel_cv:
+            self.crm_wheel_pending = ('draw', state)
+            self.crm_wheel_cv.notify()
+
+    def wheel_worker(self):
+        """Draws the wheel on the screen, off the button thread, so a slow page never holds up the buttons"""
+        stop = self.crm_stop
+        while stop is not None and not stop.is_set():
+            with self.crm_wheel_cv:
+                while self.crm_wheel_pending is None and not stop.is_set():
+                    self.crm_wheel_cv.wait(1)
+                job, self.crm_wheel_pending = self.crm_wheel_pending, None
+            if job is None:
+                continue
+            state = job[1]
+            try:
+                tabs = self.page_tabs()
+                targets = tabs[:1] if state is not None else tabs  # hide on every tab, draw on the front one
+                expression = WHEEL_JS.replace('__STATE__', json.dumps(state))
+                for tab in targets:
+                    self.cdp(tab, 'Runtime.evaluate', {'expression': expression})
+            except Exception as ex:
+                self.log.debug(f'Wheel drawing skipped: {ex}')
+
+    def wheel_open(self):
+        urls = self.wheel_urls()
+        if not urls:
+            return False
+        self.crm_wheel_urls = urls
+        self.crm_wheel_index = urls.index(self.current_home) if self.current_home in urls else 0
+        self.crm_wheel_open = True
+        return True
+
+    def wheel_close(self):
+        if self.crm_wheel_open:
+            self.crm_wheel_open = False
+            self.crm_wheel_gen += 1
+            self.wheel_draw()
+
+    def wheel_keep_open(self):
+        """Close the wheel by itself after a few seconds without knob input"""
+        self.crm_wheel_gen += 1
+        gen = self.crm_wheel_gen
+        timer = threading.Timer(self.WHEEL_TIMEOUT, self.wheel_timeout, args=(gen,))
+        timer.daemon = True
+        timer.start()
+
+    def wheel_timeout(self, gen: int):
         with self.crm_lock:
-            steps, self.crm_knob_steps, self.crm_knob_timer = self.crm_knob_steps, 0, None
-            sites = self.site_list()
-            if not steps or not sites:
+            if self.crm_wheel_open and gen == self.crm_wheel_gen:
+                self.wheel_close()
+
+    def wheel_turn(self, step: int):
+        if not self.crm_wheel_open:
+            if not self.wheel_open():
                 return
-            current = -1
-            for i, site in enumerate(sites):
-                if site == self.current_home:
-                    current = i
-                    break
-            if current < 0:  # not on one of the sites: first click lands on the first (or last) site
-                target = (steps - 1) % len(sites) if steps > 0 else steps % len(sites)
-            else:
-                target = (current + steps) % len(sites)
-            if sites[target] != self.current_home:
-                self.open_site(sites[target])
+        else:
+            self.crm_wheel_index = (self.crm_wheel_index + step) % len(self.crm_wheel_urls)
+        self.wheel_keep_open()
+        self.wheel_draw()
+
+    def wheel_press(self):
+        if not self.crm_wheel_open:
+            if self.wheel_open():
+                self.wheel_keep_open()
+                self.wheel_draw()
+            return
+        url = self.crm_wheel_urls[self.crm_wheel_index]
+        self.wheel_close()
+        if url != self.current_home:
+            self.open_site(url)
 
     @staticmethod
     def parse_hhmm(value) -> int:
@@ -768,13 +907,19 @@ BUTTON_METHODS = r'''
             minutes = int(self.cfg('home_return_minutes', 0) or 0)
         except (TypeError, ValueError):
             pass
-        if minutes <= 0:
+        wheel = self.cfg('knob_action', 'wheel') in ('wheel', 'cycle')
+        if minutes <= 0 and not wheel:
             return
         try:
             tabs = self.page_tabs()
         except Exception:
             return  # browser not up yet
         if not tabs:
+            return
+        if wheel:
+            for tab in tabs:
+                self.learn_site(tab)
+        if minutes <= 0:
             return
         url = self.kiosk_tab(tabs).get('url', '')
         state = (url, len(tabs))
@@ -811,7 +956,10 @@ BUTTON_METHODS = r'''
                 self.log.warning(f'Rack display timer: {ex}')
 
     def preset_button(self, number: str):
-        """Top button: its site if one is set, otherwise the Home Assistant scene"""
+        """Top button: its site if one is set, otherwise the Home Assistant scene. Button 5 can be Home"""
+        if number == '5' and self.cfg('button5_action', 'home') == 'home':
+            self.go_home()
+            return
         site = str(self.cfg(f'site_button_{number}', '')).strip()
         scene = str(self.cfg(f'room_scene_{number}', '')).strip()
         if not site and scene.startswith(('http://', 'https://')):
@@ -837,9 +985,13 @@ NEW_HANDLE_BUTTON = '''    def handle_button(self, pressed_key: str):
 
                 self.crm_activity()
 
-                # top buttons
+                # top buttons (close the wheel first if it's open)
                 if pressed_key in ['1', '2', '3', '4', 'm']:
+                    self.wheel_close()
                     self.preset_button('5' if pressed_key == 'm' else pressed_key)
+
+                elif pressed_key == 'ESC' and self.crm_wheel_open:
+                    self.wheel_close()  # back cancels the wheel
 
                 elif pressed_key == 'ESC':
                     if self.cfg('esc_action', 'browser') == 'ha' and self.ha is not None:
@@ -847,7 +999,7 @@ NEW_HANDLE_BUTTON = '''    def handle_button(self, pressed_key: str):
                     else:
                         self.browser_back()
 
-                # knob: Home Assistant light when Home Assistant is set up, otherwise optional site cycling
+                # knob: Home Assistant light when Home Assistant is set up, otherwise the site wheel
                 elif self.light_buffer is not None:
                     if pressed_key == 'ENTER':
                         self.light_buffer.toggle()
@@ -855,13 +1007,82 @@ NEW_HANDLE_BUTTON = '''    def handle_button(self, pressed_key: str):
                         self.light_lower()
                     elif pressed_key == 'RIGHT':
                         self.light_raise()
-                elif pressed_key in ['LEFT', 'RIGHT'] and self.cfg('knob_action', 'none') == 'cycle':
-                    self.knob_cycle(-1 if pressed_key == 'LEFT' else 1)
-                elif pressed_key == 'ENTER' and self.cfg('knob_press', 'home') == 'home':
-                    self.go_home()
+                elif self.cfg('knob_action', 'wheel') in ('wheel', 'cycle'):
+                    if pressed_key == 'ENTER':
+                        self.wheel_press()
+                    else:
+                        self.wheel_turn(-1 if pressed_key == 'LEFT' else 1)
         except Exception as ex:
             self.log.exception(f'Exception while handling a button press: {ex}')
 '''
+
+
+WHEEL_JS = r'''(function (state) {
+  var id = '__crm_wheel';
+  var old = document.getElementById(id);
+  if (!state) { if (old) { old.remove(); } return 'hidden'; }
+  var NS = 'http://www.w3.org/2000/svg';
+  var root = old;
+  if (!root) {
+    root = document.createElement('div');
+    root.id = id;
+    root.setAttribute('style', 'all:initial;position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:2147483647;' +
+      'background:rgba(8,12,16,0.72);display:block;pointer-events:none;');
+    (document.body || document.documentElement).appendChild(root);
+  }
+  while (root.firstChild) { root.removeChild(root.firstChild); }
+  var svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 800 480');
+  svg.setAttribute('width', '100%');
+  svg.setAttribute('height', '100%');
+  svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  svg.setAttribute('style', 'display:block;width:100%;height:100%;');
+  function el(parent, tag, attrs, text) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) { e.setAttribute(k, attrs[k]); }
+    if (text !== undefined) { e.textContent = text; }
+    parent.appendChild(e);
+    return e;
+  }
+  var font = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+  var n = state.sites.length, cx = 400, cy = 240, R = 170;
+  var ring = 2 * Math.PI * R / n;
+  var r = Math.max(18, Math.min(34, ring * 0.28));
+  var fs = ring >= 95 ? 15 : (ring >= 80 ? 13 : 11);
+  var maxChars = ring >= 95 ? 14 : (ring >= 80 ? 10 : 7);
+  el(svg, 'circle', {cx: cx, cy: cy, r: R + r + 30, fill: '#161d26', stroke: '#2b3746', 'stroke-width': 2});
+  el(svg, 'circle', {cx: cx, cy: cy, r: R - r - 22, fill: '#0e1319', stroke: '#2b3746', 'stroke-width': 1.5});
+  for (var i = 0; i < n; i++) {
+    var s = state.sites[i] || {};
+    var a = -Math.PI / 2 + i * 2 * Math.PI / n;
+    var x = cx + R * Math.cos(a), y = cy + R * Math.sin(a) - 8;
+    var on = i === state.sel, rr = on ? r + 4 : r;
+    var g = el(svg, 'g', {});
+    el(g, 'circle', {cx: x, cy: y, r: rr, fill: on ? '#3fb68b' : '#1d2631', stroke: on ? '#3fb68b' : '#2b3746', 'stroke-width': 2});
+    var name = String(s.name || '?');
+    var letter = el(g, 'text', {x: x, y: y + rr * 0.3, 'text-anchor': 'middle', 'font-size': Math.round(rr * 0.8),
+      'font-weight': 600, fill: on ? '#0b1a14' : '#8d9aa8', 'font-family': font}, name.charAt(0).toUpperCase());
+    if (s.icon) {
+      var size = rr * 1.1;
+      el(g, 'circle', {cx: x, cy: y, r: size * 0.62, fill: '#ffffff'});
+      var im = el(g, 'image', {x: x - size / 2, y: y - size / 2, width: size, height: size});
+      im.setAttribute('href', String(s.icon));
+      g.appendChild(letter);
+      letter.setAttribute('visibility', 'hidden');
+      im.addEventListener('error', (function (im, letter, g) {
+        return function () { im.remove(); g.removeChild(g.childNodes[1]); letter.setAttribute('visibility', 'visible'); };
+      })(im, letter, g));
+    }
+    var label = name.length > maxChars ? name.slice(0, maxChars - 1) + '\u2026' : name;
+    el(svg, 'text', {x: x, y: y + r + 20, 'text-anchor': 'middle', 'font-size': fs, fill: on ? '#e3e9ef' : '#8d9aa8', 'font-family': font}, label);
+  }
+  var cur = String((state.sites[state.sel] || {}).name || '');
+  el(svg, 'text', {x: cx, y: cy + 2, 'text-anchor': 'middle', 'font-size': 22, 'font-weight': 600, fill: '#e3e9ef', 'font-family': font},
+    cur.length > 22 ? cur.slice(0, 21) + '\u2026' : cur);
+  el(svg, 'text', {x: cx, y: cy + 26, 'text-anchor': 'middle', 'font-size': 13, fill: '#8d9aa8', 'font-family': font}, String(state.hint || ''));
+  root.appendChild(svg);
+  return 'shown';
+})(__STATE__)'''
 
 
 def patch_mod_buttons(src: str) -> str:
@@ -869,7 +1090,10 @@ def patch_mod_buttons(src: str) -> str:
               f'"""\nButtons monitoring, to integrate with Home Assistant\n"""\n{MARKER}\n', 'buttons header')
     src = sub(src, 'import time\nimport struct\nimport platform\n',
               'import time\nimport struct\nimport platform\nimport json\nimport os\nimport socket\nimport base64\n'
-              'import subprocess\nimport threading\nimport urllib.request\nimport urllib.error\n', 'buttons imports')
+              'import subprocess\nimport threading\nimport urllib.request\nimport urllib.error\nimport urllib.parse\n', 'buttons imports')
+    src = sub(src, "EVENT_SIZE = struct.calcsize(EVENT_FORMAT)\n",
+              "EVENT_SIZE = struct.calcsize(EVENT_FORMAT)\n\n# carthing-rack-monitor: draws the knob site wheel over the current page\nWHEEL_JS = r'''" + WHEEL_JS + "'''\n",
+              'buttons wheel script')
     src = sub(src, """        self.light_buffer: BufferedLight = None  # pyright: ignore[reportAttributeAccessIssue]
 
     def start(self):""", """        self.light_buffer: BufferedLight = None  # pyright: ignore[reportAttributeAccessIssue]
@@ -879,10 +1103,13 @@ def patch_mod_buttons(src: str) -> str:
         self.crm_night = None
         self.crm_wake_until = 0.0
         self.crm_warned_night = False
-        self.crm_last_knob = 0.0
-        self.crm_knob_steps = 0
-        self.crm_knob_timer = None
-        self.crm_knob_settle = 0.6  # seconds the knob must rest before switching
+        self.crm_wheel_open = False
+        self.crm_wheel_urls = []
+        self.crm_wheel_index = 0
+        self.crm_wheel_gen = 0
+        self.crm_wheel_pending = None
+        self.crm_wheel_cv = threading.Condition()
+        self.crm_sites = self.load_site_info()
         self.crm_last_activity = time.time()
         self.crm_last_state = None
         self.crm_lock = threading.RLock()  # button handler and timer both drive the browser and backlight
@@ -894,12 +1121,15 @@ def patch_mod_buttons(src: str) -> str:
             self.log.debug('Successfully setup button listener')
             self.crm_stop = ThreadEvent()
             Thread(target=self.crm_loop, name='crm-rack-timer', daemon=True).start()
+            Thread(target=self.wheel_worker, name='crm-wheel', daemon=True).start()
 """, 'buttons timer start')
     src = sub(src, """        self.log.info('Stopping Buttons service')
 """, """        self.log.info('Stopping Buttons service')
         if self.crm_stop is not None:
             self.crm_stop.set()
             self.crm_stop = None
+            with self.crm_wheel_cv:
+                self.crm_wheel_cv.notify_all()
 """, 'buttons timer stop')
     src = sub(src, """            self.ha = HAManager(config=self.config, logger=self.log)
             self.ha.start()
@@ -1022,6 +1252,17 @@ def migrate_config(check: bool, renderer_was_landscape: bool):
         notes.append('Screen Brightness 256 (backlight off) changed to 255 (brightest)')
         if not check:
             fix_backlight_script()
+    if cfg.get('knob_action') == 'cycle':
+        cfg['knob_action'] = 'wheel'
+        notes.append('Knob: Cycle sites is now the Site wheel')
+    if 'knob_press' in cfg:
+        del cfg['knob_press']
+        notes.append('Knob press setting removed (Button 5 is the Home button now)')
+    xorg = read(XORG_CONF) or ''
+    landscape_x = any(line.strip().replace('\t', ' ').split() [:3] == ['Option', '"Rotate"', '"CW"'] for line in xorg.splitlines())
+    if landscape_x and cfg.get('screen_rotate', 'None') == 'None':
+        cfg['screen_rotate'] = 'CW'
+        notes.append('Screen Rotation set to Clockwise (the landscape image), so saving a Screen setting keeps landscape')
     if renderer_was_landscape and 'viewer_orientation' not in cfg:
         cfg['viewer_orientation'] = 'landscape'
         notes.append('Web Viewer Orientation set to Landscape (matches the 0.1 viewer patch)')

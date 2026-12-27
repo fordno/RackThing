@@ -53,6 +53,8 @@ ssh superbird@fe80::<pi-address>%usb0
 | Site buttons and the theme are gone after "Update to Latest" | The auto re-apply service puts them back at the next boot. Check `journalctl -u crm-reapply` on the Car Thing; if it says the kiosk version is newer than 2.0.1, this project doesn't support it yet. Installed with `--no-autofix`? Run the installer on both again |
 | Installer: "changed by something else (a kiosk update to a newer version?)" | The kiosk files aren't 2.0/2.0.1 anymore, or were hand-edited. `--force` replaces them with the patched 2.0 files (only if you're sure they're 2.0) |
 | Browser DevTools link is missing, or its page is blank | The installer hides the link and removes the LAN forward. Run the Pi installer with `--keep-devtools`, then turn on **Browser → Show Browser DevTools link** |
+| Screen turns portrait after saving Allow Screen Sleep (or another Screen setting) | Upstream: the landscape image's rotation lives in its X config, which the kiosk rewrites from **Screen Rotation**. Set **Screen Rotation: Clockwise** and save. The installer (1.8+) does this on install |
+| Knob wheel shows hostnames instead of names | Names and icons are learned once each site has been on screen; open each site once |
 | Screen stays dim during the day | Check **Night Schedule** times on the Screen tab (24-hour HH:MM). Press a button to brighten it for 2 minutes |
 | `eth0` shows `NO-CARRIER` | Cable or switch port. Check the link lights and that the switch is powered and uplinked |
 | The Pi shows up twice on the network | Wi-Fi and Ethernet both got addresses. Move the IP reservation to the HAT's MAC and turn off Wi-Fi |
