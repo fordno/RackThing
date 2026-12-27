@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1 (2026-12-26)
+- Fix: spinning the knob with **Cycle sites** froze the kiosk. Each click started a page load and held up the
+  button handler, so a fast spin queued up many loads. The knob now counts clicks and loads one site once
+  it has rested for 0.6 s, and DevTools commands no longer wait long for Chromium's reply
+
 ## 1.7.0 (2026-12-26)
 - The web UI's **Browser DevTools** menu link is hidden (the host installer removes its port forward);
   **Browser → Show Browser DevTools link** brings it back

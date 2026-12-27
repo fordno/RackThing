@@ -140,12 +140,26 @@ cfg.set('site_button_1', 'http://one.lan/'); cfg.set('site_button_2', 'http://tw
 cfg.set('site_button_4', ''); cfg.set('site_button_5', 'http://five.lan/'); cfg.set('room_scene_2', '')
 # knob does nothing unless set to cycle
 state['calls'].clear(); b.crm_last_knob = 0; b.handle_button('RIGHT'); assert not state['calls']
-cfg.set('knob_action', 'cycle')
-b.crm_last_knob = 0; b.handle_button('RIGHT'); assert b.current_home == 'http://two.lan/', b.current_home
-b.crm_last_knob = 0; b.handle_button('RIGHT'); assert b.current_home == 'http://five.lan/'
-b.crm_last_knob = 0; b.handle_button('RIGHT'); assert b.current_home == 'http://one.lan/', 'wraps around'
-b.crm_last_knob = 0; b.handle_button('LEFT'); assert b.current_home == 'http://five.lan/'
-b.handle_button('LEFT'); assert b.current_home == 'http://five.lan/', 'debounced fast spin'
+cfg.set('knob_action', 'cycle'); b.crm_knob_settle = 0.05
+import time as _tk
+def spin(*steps):
+    for st in steps: b.handle_button('RIGHT' if st > 0 else 'LEFT')
+    _tk.sleep(0.25)
+state['calls'].clear(); spin(1); assert b.current_home == 'http://two.lan/', b.current_home
+spin(1); assert b.current_home == 'http://five.lan/'
+spin(1); assert b.current_home == 'http://one.lan/', 'wraps around'
+spin(-1); assert b.current_home == 'http://five.lan/'
+# fast spin: 7 clicks right = one page load, landing 7 sites on (7 % 3 = 1 -> one.lan)
+state['calls'].clear(); spin(1, 1, 1, 1, 1, 1, 1)
+navs = [c for c in state['calls'] if c[0] == 'cdp' and c[2] == 'Page.navigate']
+assert len(navs) == 1 and b.current_home == 'http://one.lan/', (navs, b.current_home)
+# back and forth that cancels out: no page load at all
+state['calls'].clear(); spin(1, -1, 1, -1); assert not [c for c in state['calls'] if c[0] == 'cdp'], 'net zero spin does nothing'
+# the button handler never waits on a page load during a spin
+t0 = _tk.monotonic()
+for _ in range(20): b.handle_button('RIGHT')
+assert _tk.monotonic() - t0 < 0.5, 'knob clicks are handled instantly'
+_tk.sleep(0.25); b.open_site('http://five.lan/')
 assert b.kiosk_id == 'K'
 # kiosk tab tracked by id even when a newer tab shows the same site
 state['tabs'].insert(0, {'id': 'N', 'type': 'page', 'url': 'http://five.lan/sub'}); state['calls'].clear()

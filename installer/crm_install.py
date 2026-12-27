@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""carthing-rack-monitor installer (v1.7.0)
+"""carthing-rack-monitor installer (v1.7.1)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -45,7 +45,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.7.0'
+VERSION = '1.7.1'
 MARKER = f'# carthing-rack-monitor {VERSION}'
 MARKER_PREFIX = '# carthing-rack-monitor '
 STOCK_SUFFIX = '.crm-stock'
@@ -591,6 +591,7 @@ BUTTON_METHODS = r'''
                 header.append(0x80 | 126)
                 header += struct.pack('>H', len(payload))
             sock.sendall(bytes(header) + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+            sock.settimeout(1)  # the command is sent; don't hold up the buttons waiting for the reply
             try:
                 sock.recv(4096)
             except socket.timeout:
@@ -654,24 +655,32 @@ BUTTON_METHODS = r'''
             self.open_site(home)
 
     def knob_cycle(self, step: int):
-        """Knob turn: next or previous site from the Kiosk Sites tab"""
-        now = time.monotonic()
-        if now - self.crm_last_knob < 0.35:  # one fast spin sends several events; take one per page load
-            return
-        self.crm_last_knob = now
-        sites = self.site_list()
-        if not sites:
-            return
-        current = -1
-        for i, site in enumerate(sites):
-            if site == self.current_home:
-                current = i
-                break
-        if current < 0:
-            target = 0 if step > 0 else len(sites) - 1
-        else:
-            target = (current + step) % len(sites)
-        self.open_site(sites[target])
+        """Knob turn: count the clicks, and load one site once the knob has stopped for a moment.
+        Loading a page per click backed up the button queue and froze the kiosk on a fast spin."""
+        self.crm_knob_steps += step
+        if self.crm_knob_timer is not None:
+            self.crm_knob_timer.cancel()
+        self.crm_knob_timer = threading.Timer(self.crm_knob_settle, self.knob_settle)
+        self.crm_knob_timer.daemon = True
+        self.crm_knob_timer.start()
+
+    def knob_settle(self):
+        with self.crm_lock:
+            steps, self.crm_knob_steps, self.crm_knob_timer = self.crm_knob_steps, 0, None
+            sites = self.site_list()
+            if not steps or not sites:
+                return
+            current = -1
+            for i, site in enumerate(sites):
+                if site == self.current_home:
+                    current = i
+                    break
+            if current < 0:  # not on one of the sites: first click lands on the first (or last) site
+                target = (steps - 1) % len(sites) if steps > 0 else steps % len(sites)
+            else:
+                target = (current + steps) % len(sites)
+            if sites[target] != self.current_home:
+                self.open_site(sites[target])
 
     @staticmethod
     def parse_hhmm(value) -> int:
@@ -871,6 +880,9 @@ def patch_mod_buttons(src: str) -> str:
         self.crm_wake_until = 0.0
         self.crm_warned_night = False
         self.crm_last_knob = 0.0
+        self.crm_knob_steps = 0
+        self.crm_knob_timer = None
+        self.crm_knob_settle = 0.6  # seconds the knob must rest before switching
         self.crm_last_activity = time.time()
         self.crm_last_state = None
         self.crm_lock = threading.RLock()  # button handler and timer both drive the browser and backlight
