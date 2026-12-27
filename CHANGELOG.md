@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.10.2 (2026-12-26)
+- Fix: on the Car Thing, systemd refuses to reload (its kernel reports the size-unlimited `/run` as 0 bytes free),
+  so the installer printed four "Failed to reload daemon" errors and, on a fresh install, zram didn't start until a
+  reboot. The installer now writes service files only when they change, turns zram on directly when systemd won't
+  reload, and explains it in one note instead
+- Re-running the installer no longer restarts zram (which pulled everything in swap back into memory)
+
 ## 1.10.1 (2026-12-26)
 - Fix: the idle timer for returning home used the wall clock, so the date jump when the Car Thing syncs its clock
   after boot could send it home right away. It now uses a clock that never jumps

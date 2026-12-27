@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""carthing-rack-monitor installer (v1.10.1)
+"""carthing-rack-monitor installer (v1.10.2)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -51,7 +51,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.10.1'
+VERSION = '1.10.2'
 MARKER = f'# carthing-rack-monitor {VERSION}'
 MARKER_PREFIX = '# carthing-rack-monitor '
 STOCK_SUFFIX = '.crm-stock'
@@ -1847,8 +1847,34 @@ WantedBy=multi-user.target
 }
 
 
+RELOAD_REFUSED = 'not enough space available on /run/systemd'
+
+
 def systemctl(*args):
-    subprocess.run(['systemctl', *args], check=False)
+    r = subprocess.run(['systemctl', *args], check=False, capture_output=True, text=True)
+    err = (r.stderr or '').strip()
+    # the Car Thing's /run has no size limit, which its kernel reports as 0 bytes free, so systemd refuses to reload
+    # (and then warns that unit files changed on disk); daemon_reload() explains that once, in plain words
+    if err and RELOAD_REFUSED not in err and 'changed on disk' not in err:
+        print('  systemctl: ' + err.splitlines()[-1])
+    return r
+
+
+def daemon_reload() -> bool:
+    r = systemctl('daemon-reload')
+    if getattr(r, 'returncode', 0) == 0:
+        return True
+    print('  note: systemd would not reload its services (the Car Thing reports its /run as full; it isn\'t).')
+    print('        New or changed services take effect at the next reboot.')
+    return False
+
+
+def write_if_changed(path: str, text: str) -> bool:
+    """Write a file only if its content differs, so re-running the installer doesn't touch systemd"""
+    if read(path) == text:
+        return False
+    write_atomic(path, text)
+    return True
 
 
 def saved_settings() -> dict:
@@ -1869,9 +1895,9 @@ def install_autofix(on_carthing: bool, keep_devtools: bool = False):
     with open(os.path.join(PERSIST_DIR, SETTINGS_FILE), 'w', encoding='utf-8') as f:
         json.dump({'keep_devtools': bool(keep_devtools)}, f)
     units = CARTHING_UNITS if on_carthing else HOST_UNITS
-    for name, text in units.items():
-        write_atomic(os.path.join(UNIT_DIR, name), text)
-    systemctl('daemon-reload')
+    changed = [write_if_changed(os.path.join(UNIT_DIR, name), text) for name, text in units.items()]
+    if any(changed):
+        daemon_reload()
     systemctl('enable', *units.keys())
     if not on_carthing:
         systemctl('start', 'crm-forwards.path')
@@ -1982,12 +2008,17 @@ def install_zram(check: bool):
         print('  zram: would set up compressed swap in RAM (crm-zram.service)')
         return
     os.makedirs(os.path.dirname(ZRAM_SCRIPT_PATH), exist_ok=True)
-    write_atomic(ZRAM_SCRIPT_PATH, ZRAM_SCRIPT)
+    changed = write_if_changed(ZRAM_SCRIPT_PATH, ZRAM_SCRIPT)
     os.chmod(ZRAM_SCRIPT_PATH, 0o755)
-    write_atomic(os.path.join(UNIT_DIR, ZRAM_UNIT), ZRAM_UNIT_TEXT)
-    systemctl('daemon-reload')
+    changed = write_if_changed(os.path.join(UNIT_DIR, ZRAM_UNIT), ZRAM_UNIT_TEXT) or changed
+    loaded = daemon_reload() if changed else True
     systemctl('enable', ZRAM_UNIT)
-    systemctl('restart', ZRAM_UNIT)
+    if loaded:
+        # start, not restart: restarting turns swap off, which drags everything in it back into memory.
+        # A new size (Compressed swap setting) takes effect at the next reboot
+        systemctl('start', ZRAM_UNIT)
+    else:
+        subprocess.run(['/usr/bin/python3', ZRAM_SCRIPT_PATH], check=False)  # turn it on now; the service takes over at boot
     print('  zram: compressed swap in RAM on (size: Browser tab, Compressed swap in RAM)')
 
 

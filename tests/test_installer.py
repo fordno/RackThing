@@ -142,6 +142,7 @@ d = fresh(T + '/g')
 rc, out = run(crm.install_files, d, True, False, False, True, True); assert rc == 0 and 'auto re-apply: on' in out, out
 assert os.path.exists(crm.UNIT_DIR + '/crm-reapply.service') and os.path.exists(crm.PERSIST_DIR + '/crm_install.py')
 assert ('enable', 'crm-reapply.service') in ran and 'Before=kiosk.service' in open(crm.UNIT_DIR + '/crm-reapply.service').read()
+ran.clear(); run(crm.install_autofix, True); assert ('daemon-reload',) not in ran and ('enable', 'crm-reapply.service') in ran, 'unchanged: no reload'
 rc, out = run(crm.reapply, d, True); assert rc == 0 and 'in place' in out, out
 # a kiosk update wipes /scripts and copies fresh upstream files in
 shutil.rmtree(d); shutil.copytree(UP, d); restarts.clear()
@@ -203,6 +204,18 @@ assert ['swapon', '-p', '100', '/dev/zram0'] in cmds and ['sysctl', '-q', '-w', 
 # service install/remove
 crm.ZRAM_SCRIPT_PATH = T + '/sbin/crm-zram'; ran.clear()
 rc, out = run(crm.install_zram, False); assert os.access(crm.ZRAM_SCRIPT_PATH, os.X_OK) and os.path.exists(crm.UNIT_DIR + '/crm-zram.service')
-assert ('enable', 'crm-zram.service') in ran and ('restart', 'crm-zram.service') in ran and 'Before=kiosk.service' in open(crm.UNIT_DIR + '/crm-zram.service').read()
+assert ('enable', 'crm-zram.service') in ran and ('start', 'crm-zram.service') in ran and 'Before=kiosk.service' in open(crm.UNIT_DIR + '/crm-zram.service').read()
+assert ('restart', 'crm-zram.service') not in ran, 'never restarted: that would pull everything out of swap'
+ran.clear(); rc, out = run(crm.install_zram, False)
+assert ('daemon-reload',) not in ran and ('start', 'crm-zram.service') in ran, 'unchanged files: no reload'
+# the Car Thing's systemd refuses to reload (it misreads /run as full): turn zram on directly, explain once
+os.remove(crm.UNIT_DIR + '/crm-zram.service'); ran.clear(); direct = []
+crm.systemctl = lambda *a: ran.append(a) or type('R', (), {'returncode': 1 if a == ('daemon-reload',) else 0})()
+real_sub_run = crm.subprocess.run
+crm.subprocess.run = lambda cmd, *a, **k: direct.append(cmd) if cmd[:1] == ['/usr/bin/python3'] else real_sub_run(cmd, *a, **k)
+rc, out = run(crm.install_zram, False)
+crm.subprocess.run = real_sub_run; crm.systemctl = lambda *a: ran.append(a)
+assert direct == [['/usr/bin/python3', crm.ZRAM_SCRIPT_PATH]] and ('start', 'crm-zram.service') not in ran, (direct, ran)
+assert 'next reboot' in out and out.count('note:') == 1, out
 rc, out = run(crm.remove_zram, False); assert not os.path.exists(crm.ZRAM_SCRIPT_PATH) and ('disable', '--now', 'crm-zram.service') in ran
 print('10 low memory (merged Chromium flags, low-end flags, zram script + service, backlight poll) OK')
