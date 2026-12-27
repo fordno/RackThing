@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1 (2026-12-26)
+- Fix: Screen Brightness at the top of the slider (256) turned the screen off, an upstream off-by-one
+  (256 becomes backlight value 0, which means off). The slider now tops out at 255 (brightest), and the
+  installer fixes a saved 256
+
 ## 1.3.0 (2026-12-26)
 - Light theme, with a **Light mode** switch at the top right of every web UI page (each browser remembers
   its choice); **Config Page Theme** now offers Dark, Light or Original as the default

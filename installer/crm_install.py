@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""carthing-rack-monitor installer (v1.3.0)
+"""carthing-rack-monitor installer (v1.3.1)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -33,7 +33,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.3.0'
+VERSION = '1.3.1'
 MARKER = f'# carthing-rack-monitor {VERSION}'
 MARKER_PREFIX = '# carthing-rack-monitor '
 STOCK_SUFFIX = '.crm-stock'
@@ -134,6 +134,26 @@ VIEWER_PARAM = '''            {
 
 def patch_config_schema(src: str) -> str:
     src = sub(src, '"""\nKiosk Config Schema\n"""\n', f'"""\nKiosk Config Schema\n"""\n{MARKER}\n', 'schema header')
+    # brightness slider: stock max of 256 translates to backlight 0, which is off. Top out at 255 (brightest)
+    src = sub(src, '''                "tooltip": "Adjust the brightness of the screen, when on",
+                "default": 128,
+                "type": "int",
+                "variant": "slider",
+                "comment": "Brightness is actually 255 (off) to 1 (brightest), and 0 (off). This translation will be done by backend",
+                "validation": {
+                    "min": 0,
+                    "max": 256,
+                    "step": 4
+                }''', '''                "tooltip": "Brightness of the screen when on: 255 is brightest, 0 turns the backlight off",
+                "default": 128,
+                "type": "int",
+                "variant": "slider",
+                "comment": "Brightness is actually 255 (off) to 1 (brightest), and 0 (off). This translation will be done by backend",
+                "validation": {
+                    "min": 0,
+                    "max": 255,
+                    "step": 5
+                }''', 'schema brightness')
     # viewer setting at the end of the Screen tab (after Screen Rotation)
     src = sub(src, '''                    "UD": "Upside-Down"
                 }
@@ -650,6 +670,15 @@ def migrate_config(check: bool, renderer_was_landscape: bool):
             cfg[f'site_button_{n}'] = old
             cfg[f'room_scene_{n}'] = ''
             notes.append(f'button {n}: moved {old} to Kiosk Sites')
+    try:
+        brightness = int(cfg.get('screen_brightness', 128))
+    except (TypeError, ValueError):
+        brightness = 128
+    if brightness > 255:
+        cfg['screen_brightness'] = 255
+        notes.append('Screen Brightness 256 (backlight off) changed to 255 (brightest)')
+        if not check:
+            fix_backlight_script()
     if renderer_was_landscape and 'viewer_orientation' not in cfg:
         cfg['viewer_orientation'] = 'landscape'
         notes.append('Web Viewer Orientation set to Landscape (matches the 0.1 viewer patch)')
@@ -662,6 +691,16 @@ def migrate_config(check: bool, renderer_was_landscape: bool):
             f.write(json.dumps(cfg))
         os.replace(tmp, CONFIG_JSON)
     return notes
+
+
+def fix_backlight_script():
+    """The backlight service reads /etc/kiosk/config.sh: 1 is brightest, 0 is off"""
+    path = os.path.join(os.path.dirname(CONFIG_JSON), 'config.sh')
+    text = read(path)
+    if text is not None and 'BRIGHTNESS="0"' in text:
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text.replace('BRIGHTNESS="0"', 'BRIGHTNESS="1"'))
+        subprocess.run(['systemctl', 'restart', 'backlight'], check=False)
 
 
 def restart_kiosk(check: bool):

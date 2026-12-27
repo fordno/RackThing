@@ -36,6 +36,7 @@ ssh superbird@fe80::<pi-address>%usb0
 |---|---|
 | Web UI screen viewer shows the landscape screen inside a tall portrait box | Config page → **Screen** → **Web Viewer Orientation** → Landscape (needs the installer) |
 | `journalctl -u kiosk` shows nothing | Use `sudo`. The service also clears its logs every time it starts |
+| Screen goes dark with Screen Brightness all the way up | Upstream bug: 256 means off. Fixed by the installer (1.3.1+); without it, use 252 or lower |
 | Clock is several hours off | `sudo timedatectl set-timezone <Your/Zone>` on the Car Thing |
 | Site button does nothing | Check the Kiosk log for "Could not switch kiosk". Close the web UI's Browser DevTools page |
 | Back button doesn't return from a link that opened a new tab | Run the installer; check **Button next to knob** is set to Browser back |
