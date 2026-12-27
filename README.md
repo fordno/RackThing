@@ -66,36 +66,49 @@ build plate only, front face down. About 38 g and 1 h 15 min.
   - A **Show Home Assistant settings** switch that hides the Home Assistant tabs when you don't use it
   - Dark and light themes for the config page, with a switch at the top right (or the original look, under **Screen**)
   - Home Assistant is optional: skipped without a token, and the knob and buttons work as before with one
-  - Knob does nothing without Home Assistant (scrolling with it stutters without GPU acceleration;
-    touch scrolling works well)
+  - Rack display extras, all off until you turn them on:
+    - **Return to Button 1** after a set number of minutes with no button presses or page changes
+    - **Knob turn cycles through your sites** (without Home Assistant; scrolling with the knob
+      stutters without GPU acceleration, so touch is used for scrolling)
+    - **Night schedule** that dims the screen or turns the backlight off between two times; any
+      button press brightens it for 2 minutes
+  - Screen Brightness slider tops out at 255 (the stock 256 turns the screen off)
   - Nothing extra to install on the Car Thing: it uses Python's standard library only
 
 ## Install
 
 You need a Car Thing running superbird-debian-kiosk **v2.0** and its host Pi already set up
-(see [`docs/`](docs/)). Run the installer on **both**: the Car Thing (live files) and the host Pi
-(the copy the Host Maintenance Center keeps).
+(see [`docs/`](docs/)). Run the installer on **both** devices. It works out which one it's on:
+
+- **Car Thing:** adds the features below to the kiosk and restarts it.
+- **Host Pi:** fixes the port forwards so the web UI and Car Thing SSH also work over Ethernet
+  (the kiosk's own setup only forwards Wi-Fi), and removes the LAN forward to Chromium DevTools
+  (port 9223; keep it with `--keep-devtools`).
 
 From your computer, with this repo downloaded (**Code → Download ZIP**) and extracted:
 
 ```bash
-# 1. copy the installer to the host Pi and run it there
+# 1. host Pi
 scp -r installer superbird@<host-ip>:~/
 ssh -t superbird@<host-ip> "sudo python3 ~/installer/crm_install.py"
 
-# 2. copy it on to the Car Thing (through the Pi) and run it there
-scp -J superbird@<host-ip> -r installer superbird@192.168.7.2:~/
-ssh -J superbird@<host-ip> -t superbird@192.168.7.2 "sudo python3 ~/installer/crm_install.py"
+# 2. Car Thing (port 2022 on the host forwards to it)
+scp -P 2022 -r installer superbird@<host-ip>:~/
+ssh -t -p 2022 superbird@<host-ip> "sudo python3 ~/installer/crm_install.py"
 ```
 
-`192.168.7.2` is the Car Thing's address on its USB link to the Pi; `-J` hops through the Pi.
+If port 2022 refuses the connection (Pi on Ethernet, step 1 not run yet), hop through the Pi
+instead: `scp -J superbird@<host-ip> -r installer superbird@192.168.7.2:~/`, then
+`ssh -J superbird@<host-ip> -t superbird@192.168.7.2 "sudo python3 ~/installer/crm_install.py"`.
+`192.168.7.2` is the Car Thing's address on its USB link to the Pi.
 
 Then open `http://<host-ip>/` → **Kiosk Sites** tab, put a full URL in each button you want,
 and **Save**. On the **Screen** tab, set **Web Viewer Orientation** to **Landscape** if you
 flashed the landscape image.
 
 Other options: `--check` shows what it would do without changing anything, and `--uninstall`
-puts the original files back. Run it again after a kiosk update.
+undoes it. **Run it again on both devices after "Update to Latest"** in the Host Maintenance
+Center: the update replaces the Car Thing's kiosk files and rewrites the Pi's port forwards.
 
 ## Security notes
 
@@ -103,8 +116,11 @@ puts the original files back. Run it again after a kiosk update.
   never forward its ports to the internet, and don't add other services to it.
 - The kiosk browser runs with its sandbox disabled and ignores certificate errors (that's how the
   image ships). Only point it at sites you trust on your own network.
-- Chromium DevTools is reachable on the LAN through the host (port 9223). Anyone on your network can
-  control the kiosk browser through it.
+- The kiosk's setup forwards Chromium DevTools to the LAN (port 9223), which lets anyone on your
+  network control the kiosk browser. The installer removes that forward on the host (the web UI's
+  Browser DevTools page stops working); `--keep-devtools` keeps it.
+- The config page (`http://<host-ip>/`) has no login: anyone on your network can change settings or
+  reboot the Car Thing. That's how the kiosk ships. Keep it on a network you trust.
 - Change the default `superbird` passwords: Car Thing SSH (port 2022 via the host) and VNC.
 
 ## Credits and license

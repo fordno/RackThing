@@ -1,8 +1,16 @@
 # Installer
 
-`crm_install.py` changes three files of [superbird-debian-kiosk](https://github.com/bishopdynamics/superbird-debian-kiosk)
-**v2.0 / v2.0.1**: `config_schema.py`, `page_renderer.py` and `mod_buttons.py`.
+Run `crm_install.py` on both devices; it works out which one it's on.
 See the main [README](../README.md#install) for how to copy and run it.
+
+- **Car Thing:** changes three files of [superbird-debian-kiosk](https://github.com/bishopdynamics/superbird-debian-kiosk)
+  **v2.0 / v2.0.1** (`config_schema.py`, `page_renderer.py`, `mod_buttons.py`) and restarts the kiosk.
+- **Host Pi:** edits `/etc/iptables/rules.v4` (backup in `rules.v4.crm-backup`):
+  - The kiosk's setup forwards ports only from `wlan0`, so on Ethernet the web UI and port 2022
+    refuse connections. Each forward is changed to "any interface except the Car Thing's USB link".
+  - The LAN forward to Chromium DevTools (9223) is removed unless you pass `--keep-devtools`.
+  - Patched files an older version (1.0-1.3) left in `/repo` are restored. The Car Thing never
+    uses that copy.
 
 ## What it adds
 
@@ -15,7 +23,10 @@ See the main [README](../README.md#install) for how to copy and run it.
 | Config page look | Dark and light themes, with a **Light mode** switch at the top right of every page (remembered per browser). Tabs size to their names so none wrap onto two lines |
 | Top buttons | Load that button's site in the kiosk tab, fullscreen. A button with no site uses its Home Assistant setting (Home Assistant Buttons tab), as before |
 | Button next to knob | Browser back: closes an extra tab if a link opened one, otherwise goes back one page |
-| Knob | Home Assistant light control if Home Assistant is set up, otherwise nothing |
+| Knob | Home Assistant light control if Home Assistant is set up. Otherwise **Knob turn** on Kiosk Sites: Nothing or Cycle sites |
+| Kiosk Sites, **Return to Button 1 after** | Minutes (0 = off). Counts from the last button press or page change, so it doesn't interrupt someone using the touchscreen |
+| Screen, **Night Schedule** | Off, Dim or Backlight off, between **Night Starts** and **Night Ends** (24-hour HH:MM; can cross midnight). **Night Brightness** for Dim. Any button press brightens the screen for 2 minutes |
+| Screen, **Screen Brightness** | Slider tops out at 255. The stock 256 means "off" to the backlight |
 | Home Assistant | Skipped when no token is set, so the buttons still start |
 | Button simulator on the config page | Hover a number to see which site it loads |
 
@@ -26,9 +37,11 @@ using only the Python standard library, so nothing else needs installing.
 
 - Every patch starts from the **original upstream file**, checked by SHA-256. It looks for the
   original in the current file, in its own saved copy (`*.crm-stock`), in older backups
-  (`.orig`, `.bak`, ...), and on the host in the `/repo` git checkout. If none match, it stops
+  (`.orig`, `.bak`, ...), and in a `/repo` git checkout. If none match, it stops
   without writing anything.
-- Each patched file is compiled before it replaces the live one.
+- It only replaces a file that is the original, its own earlier version, or what the 0.1 patch
+  scripts made. Anything else (for example a newer kiosk version) is left alone; `--force` overrides.
+- All patched files are compiled first. If any fails, none are replaced.
 - Running it again is safe. Running a newer version replaces the older one.
 - On the Car Thing it also moves any site URLs you had typed into the Home Assistant button boxes
   over to the new Kiosk Sites fields (your old settings are kept in
@@ -37,19 +50,21 @@ using only the Python standard library, so nothing else needs installing.
 ## Options
 
 ```
-sudo python3 crm_install.py               install or update
-sudo python3 crm_install.py --check       show what would change, change nothing
-sudo python3 crm_install.py --uninstall   restore the original files
-sudo python3 crm_install.py --target DIR  scripts folder, if it isn't /scripts or /repo/files/data/scripts
+sudo python3 crm_install.py                  install or update
+sudo python3 crm_install.py --check          show what would change, change nothing
+sudo python3 crm_install.py --uninstall      undo (original kiosk files / original port forwards)
+sudo python3 crm_install.py --keep-devtools  host: keep the DevTools forward (port 9223)
+sudo python3 crm_install.py --force          Car Thing: replace kiosk files something else changed
+sudo python3 crm_install.py --target DIR     patch a scripts folder somewhere else
 ```
 
 ## Kiosk updates
 
-The Host Maintenance Center's **Update to Latest** pulls the kiosk repo on the host with git, and the
-patched files there would block it. Before updating:
+The Host Maintenance Center's **Update to Latest** runs the kiosk's own installers on both devices:
 
-```bash
-sudo git -C /repo stash
-```
+- The Car Thing's `/scripts` folder is deleted and copied fresh, so this installer's changes are gone.
+- The host's setup runs again and writes the port forwards back to `wlan0` only, DevTools included.
 
-Then update, and run the installer again on both the host and the Car Thing.
+After an update, run the installer again on **both** devices. Your settings are kept in
+`/etc/kiosk/config.json`, so the sites and other options come back as they were. If the update
+brought a kiosk version newer than 2.0.1, the Car Thing installer refuses rather than mixing versions.

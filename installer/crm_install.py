@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""carthing-rack-monitor installer (v1.3.1)
+"""carthing-rack-monitor installer (v1.4.0)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -10,20 +10,25 @@ Patches superbird-debian-kiosk v2.0 so that:
   - Dark and light themes for the web UI, with a switch at the top right ("Config Page Theme" sets the
     default; Original keeps the stock look)
   - Home Assistant is optional: skipped without a token, unchanged with one
+  - Rack display extras, all off until set: return to the home site after a quiet spell, knob steps
+    through the sites, night schedule that dims or turns off the backlight
+  - Screen Brightness slider tops out at 255 (the stock 256 turns the backlight off)
   - No extra packages (no xdotool); talks to Chromium DevTools with the Python standard library
 
-Run it where the kiosk scripts live:
-  - On the Car Thing (/scripts): patches the live files, moves any site URLs out of the
-    Home Assistant button boxes, and restarts the kiosk
-  - On the host Pi (/repo/files/data/scripts): patches the copy the Host Maintenance Center keeps
+Run it on both devices:
+  - Car Thing (/scripts): patches the kiosk, moves any site URLs out of the Home Assistant button
+    boxes, and restarts the kiosk
+  - Host Pi: fixes the port forwards so the web UI and Car Thing SSH work over Ethernet as well as
+    Wi-Fi, removes the LAN forward for Chromium DevTools (port 9223; --keep-devtools keeps it),
+    and undoes any older version of this patch in /repo (the Car Thing never uses that copy)
 
-  sudo python3 crm_install.py               install, or reinstall over an older version
-  sudo python3 crm_install.py --uninstall   put the original files back
+  sudo python3 crm_install.py               install, or update an older version
+  sudo python3 crm_install.py --uninstall   undo everything this installer changed
   sudo python3 crm_install.py --check       show what it would do, change nothing
-  sudo python3 crm_install.py --target DIR  use a different scripts folder
 
-Every change starts from the original upstream file, checked by SHA-256. If no original copy
-is found, nothing is written.
+Kiosk files are always patched from the original upstream file, checked by SHA-256. A file that
+is neither original nor ours (for example after a kiosk update to a newer version) is left alone.
+After "Update to Latest" in the Host Maintenance Center, run this again on both devices.
 """
 import argparse
 import hashlib
@@ -33,7 +38,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.3.1'
+VERSION = '1.4.0'
 MARKER = f'# carthing-rack-monitor {VERSION}'
 MARKER_PREFIX = '# carthing-rack-monitor '
 STOCK_SUFFIX = '.crm-stock'
@@ -51,6 +56,15 @@ CARTHING_DIR = '/scripts'
 HOST_REPO = '/repo'
 HOST_DIR = '/repo/files/data/scripts'
 CONFIG_JSON = '/etc/kiosk/config.json'
+RULES_V4 = '/etc/iptables/rules.v4'
+DEVTOOLS_PORT = '9223'
+
+# what the 0.1 patches left in place (used to recognise a file we may replace)
+V01_SIGNATURES = {
+    'mod_buttons.py': ['def xdo(self', 'def browser_back(self'],
+}
+VIEWER_STOCK_LINE = "            vnc_style = f'height: {bignum}px; width: {smallnum}px'\n            if self.config"
+VIEWER_V01_LINE = "            vnc_style = f'height: {smallnum}px; width: {bignum}px'\n            if self.config"
 
 
 class PatchError(Exception):
@@ -99,6 +113,31 @@ SITE_CATEGORY = '''    {
                     "ha": "Home Assistant scene"
                 }
             },
+            {
+                "name": "knob_action",
+                "label": "Knob turn",
+                "tooltip": "Cycle sites: turning the knob steps through the sites above. Ignored while Home Assistant is set up (the knob controls its light)",
+                "default": "none",
+                "type": "select",
+                "variant": "dropdown",
+                "select_values": {
+                    "none": "Nothing",
+                    "cycle": "Cycle sites"
+                }
+            },
+            {
+                "name": "home_return_minutes",
+                "label": "Return to Button 1 after (minutes)",
+                "tooltip": "Go back to Button 1's site (or the Browser URL) after this many minutes with no button presses and no page changes. 0 turns it off",
+                "default": 0,
+                "type": "int",
+                "variant": "slider",
+                "validation": {
+                    "min": 0,
+                    "max": 60,
+                    "step": 1
+                }
+            },
         ]
     },
 '''
@@ -127,6 +166,46 @@ VIEWER_PARAM = '''            {
                     "dark": "Dark",
                     "light": "Light",
                     "original": "Original"
+                }
+            },
+            {
+                "name": "night_mode",
+                "label": "Night Schedule",
+                "tooltip": "Dim the screen or turn the backlight off between the times below. Any button press brightens it for 2 minutes",
+                "default": "none",
+                "type": "select",
+                "variant": "dropdown",
+                "select_values": {
+                    "none": "Off",
+                    "dim": "Dim",
+                    "dark": "Backlight off"
+                }
+            },
+            {
+                "name": "night_start",
+                "label": "Night Starts (HH:MM)",
+                "tooltip": "24-hour time, like 22:00",
+                "default": "22:00",
+                "type": "str"
+            },
+            {
+                "name": "night_end",
+                "label": "Night Ends (HH:MM)",
+                "tooltip": "24-hour time, like 07:00",
+                "default": "07:00",
+                "type": "str"
+            },
+            {
+                "name": "night_brightness",
+                "label": "Night Brightness",
+                "tooltip": "Brightness when the Night Schedule is set to Dim (255 is brightest)",
+                "default": 30,
+                "type": "int",
+                "variant": "slider",
+                "validation": {
+                    "min": 5,
+                    "max": 255,
+                    "step": 5
                 }
             },
 '''
@@ -426,9 +505,12 @@ BUTTON_METHODS = r'''
         return [t for t in json.loads(self.devtools('')) if t.get('type') == 'page']
 
     def kiosk_tab(self, tabs: list) -> dict:
-        """The tab showing the current site; the last one if none match"""
-        home = self.current_home or ''
+        """The kiosk's own tab: the one we last navigated, else the oldest showing the current site, else the oldest"""
         for tab in tabs:
+            if self.kiosk_id and tab.get('id') == self.kiosk_id:
+                return tab
+        home = self.current_home or ''
+        for tab in reversed(tabs):  # DevTools lists the newest tab first
             if home and tab.get('url', '').startswith(home):
                 return tab
         return tabs[-1]
@@ -480,6 +562,7 @@ BUTTON_METHODS = r'''
                 if tab['id'] != kiosk['id']:
                     self.devtools(f"/close/{tab['id']}")
             self.devtools(f"/activate/{kiosk['id']}")
+            self.kiosk_id = kiosk['id']
             self.current_home = url
             self.log.info(f'Switched kiosk to {url}')
         except Exception as ex:
@@ -502,6 +585,172 @@ BUTTON_METHODS = r'''
         except Exception as ex:
             self.log.warning(f'Back button failed: {ex}')
 
+    # ---- carthing-rack-monitor: rack display features (home return, knob cycling, night schedule) ----
+
+    def site_list(self) -> list:
+        """The sites set on the Kiosk Sites tab, in button order"""
+        sites = []
+        for n in '12345':
+            site = str(self.cfg(f'site_button_{n}', '') or '').strip()
+            if site.startswith(('http://', 'https://')):
+                sites.append(site)
+        return sites
+
+    def home_site(self) -> str:
+        """Button 1's site, or the main Browser URL if button 1 has none"""
+        first = str(self.cfg('site_button_1', '') or '').strip()
+        if first.startswith(('http://', 'https://')):
+            return first
+        return str(self.cfg('url', '') or '').strip()
+
+    def knob_cycle(self, step: int):
+        """Knob turn: next or previous site from the Kiosk Sites tab"""
+        now = time.monotonic()
+        if now - self.crm_last_knob < 0.35:  # one fast spin sends several events; take one per page load
+            return
+        self.crm_last_knob = now
+        sites = self.site_list()
+        if not sites:
+            return
+        current = -1
+        for i, site in enumerate(sites):
+            if site == self.current_home:
+                current = i
+                break
+        if current < 0:
+            target = 0 if step > 0 else len(sites) - 1
+        else:
+            target = (current + step) % len(sites)
+        self.open_site(sites[target])
+
+    @staticmethod
+    def parse_hhmm(value) -> int:
+        """'22:30' -> minutes after midnight; -1 if not a valid time"""
+        try:
+            hours, minutes = str(value).strip().split(':')
+            hours, minutes = int(hours), int(minutes)
+        except ValueError:
+            return -1
+        if 0 <= hours < 24 and 0 <= minutes < 60:
+            return hours * 60 + minutes
+        return -1
+
+    def is_night(self, now: float) -> bool:
+        if self.cfg('night_mode', 'none') not in ('dim', 'dark'):
+            return False
+        start = self.parse_hhmm(self.cfg('night_start', '22:00'))
+        end = self.parse_hhmm(self.cfg('night_end', '07:00'))
+        if start < 0 or end < 0 or start == end:
+            if not self.crm_warned_night:
+                self.log.warning('Night schedule: start and end must be different times like 22:00 and 07:00')
+                self.crm_warned_night = True
+            return False
+        local = time.localtime(now)
+        minute = local.tm_hour * 60 + local.tm_min
+        if start < end:
+            return start <= minute < end
+        return minute >= start or minute < end
+
+    @staticmethod
+    def backlight_value(brightness) -> int:
+        """Config-page brightness (0 off, 1-255 dim to bright) -> backlight value (0 off, 255 dim, 1 bright)"""
+        try:
+            brightness = int(brightness)
+        except (TypeError, ValueError):
+            brightness = 128
+        if brightness <= 0:
+            return 0
+        return max(1, min(255, 256 - brightness))
+
+    def set_backlight(self, value: int):
+        """Write the backlight service's setting and restart it, only if it changed"""
+        path = str(getattr(self.config, 'config_script_file', '/etc/kiosk/config.sh'))
+        line = f'BRIGHTNESS="{value}"\n'
+        try:
+            with open(path, 'rt', encoding='utf-8') as f:
+                if f.read() == line:
+                    return
+        except OSError:
+            pass
+        try:
+            with open(path, 'wt', encoding='utf-8') as f:
+                f.write(line)
+            subprocess.run(['systemctl', 'restart', 'backlight'], check=False, timeout=20)
+        except Exception as ex:
+            self.log.warning(f'Could not set the backlight: {ex}')
+
+    def crm_tick(self, now: float = None):
+        """Runs every few seconds: night schedule and returning to the home site"""
+        with self.crm_lock:
+            self.crm_tick_locked(time.time() if now is None else now)
+
+    def crm_tick_locked(self, now: float):
+        # night schedule
+        night = self.is_night(now) and now >= self.crm_wake_until
+        if night != self.crm_night or self.crm_night is None:
+            if night:
+                level = 0 if self.cfg('night_mode', 'none') == 'dark' else self.backlight_value(self.cfg('night_brightness', 30))
+                self.log.info('Night schedule: ' + ('backlight off' if level == 0 else 'dimming'))
+            else:
+                level = self.backlight_value(self.cfg('screen_brightness', 128))
+                if self.crm_night:
+                    self.log.info('Night schedule: back to normal brightness')
+            schedule_on = self.cfg('night_mode', 'none') in ('dim', 'dark')
+            if night or self.crm_night or (self.crm_night is None and schedule_on):
+                self.set_backlight(level)  # no-op if unchanged; never touched while the schedule is off
+            self.crm_night = night
+        elif night:
+            # the config page rewrites the setting when brightness is saved; keep the night level
+            level = 0 if self.cfg('night_mode', 'none') == 'dark' else self.backlight_value(self.cfg('night_brightness', 30))
+            self.set_backlight(level)
+        # return to the home site after a while with no button presses and no page changes
+        minutes = 0
+        try:
+            minutes = int(self.cfg('home_return_minutes', 0) or 0)
+        except (TypeError, ValueError):
+            pass
+        if minutes <= 0:
+            return
+        try:
+            tabs = self.page_tabs()
+        except Exception:
+            return  # browser not up yet
+        if not tabs:
+            return
+        url = self.kiosk_tab(tabs).get('url', '')
+        state = (url, len(tabs))
+        if state != self.crm_last_state:  # page changed (touch, link, button): that's activity
+            self.crm_last_state = state
+            self.crm_last_activity = now
+            return
+        home = self.home_site()
+        if not home or (len(tabs) == 1 and url.startswith(home.rstrip('/'))):
+            self.crm_last_activity = now
+            return
+        if now - self.crm_last_activity >= minutes * 60:
+            self.log.info(f'No activity for {minutes} min, back to {home}')
+            self.open_site(home)
+            self.crm_last_activity = now
+
+    def crm_loop(self):
+        stop = self.crm_stop
+        while stop is not None and not stop.wait(5):
+            try:
+                self.crm_tick()
+            except Exception as ex:
+                self.log.warning(f'Rack display timer: {ex}')
+
+    def crm_activity(self):
+        """A button was pressed: counts as activity, and wakes a dimmed screen for 2 minutes"""
+        now = time.time()
+        self.crm_last_activity = now
+        if self.is_night(now):
+            self.crm_wake_until = now + 120
+            try:
+                self.crm_tick(now)
+            except Exception as ex:
+                self.log.warning(f'Rack display timer: {ex}')
+
     def preset_button(self, number: str):
         """Top button: its site if one is set, otherwise the Home Assistant scene"""
         site = str(self.cfg(f'site_button_{number}', '')).strip()
@@ -519,9 +768,15 @@ BUTTON_METHODS = r'''
 
 NEW_HANDLE_BUTTON = '''    def handle_button(self, pressed_key: str):
         """Handle a button press"""
+        with self.crm_lock:
+            self.handle_button_locked(pressed_key)
+
+    def handle_button_locked(self, pressed_key: str):
         try:
             if pressed_key in ['1', '2', '3', '4', 'm', 'ENTER', 'ESC', 'LEFT', 'RIGHT']:
                 self.log.debug(f'Pressed button: {pressed_key}')
+
+                self.crm_activity()
 
                 # top buttons
                 if pressed_key in ['1', '2', '3', '4', 'm']:
@@ -533,7 +788,7 @@ NEW_HANDLE_BUTTON = '''    def handle_button(self, pressed_key: str):
                     else:
                         self.browser_back()
 
-                # knob: Home Assistant light, only when Home Assistant is set up
+                # knob: Home Assistant light when Home Assistant is set up, otherwise optional site cycling
                 elif self.light_buffer is not None:
                     if pressed_key == 'ENTER':
                         self.light_buffer.toggle()
@@ -541,6 +796,8 @@ NEW_HANDLE_BUTTON = '''    def handle_button(self, pressed_key: str):
                         self.light_lower()
                     elif pressed_key == 'RIGHT':
                         self.light_raise()
+                elif pressed_key in ['LEFT', 'RIGHT'] and self.cfg('knob_action', 'none') == 'cycle':
+                    self.knob_cycle(-1 if pressed_key == 'LEFT' else 1)
         except Exception as ex:
             self.log.exception(f'Exception while handling a button press: {ex}')
 '''
@@ -551,13 +808,35 @@ def patch_mod_buttons(src: str) -> str:
               f'"""\nButtons monitoring, to integrate with Home Assistant\n"""\n{MARKER}\n', 'buttons header')
     src = sub(src, 'import time\nimport struct\nimport platform\n',
               'import time\nimport struct\nimport platform\nimport json\nimport os\nimport socket\nimport base64\n'
-              'import urllib.request\nimport urllib.error\n', 'buttons imports')
+              'import subprocess\nimport threading\nimport urllib.request\nimport urllib.error\n', 'buttons imports')
     src = sub(src, """        self.light_buffer: BufferedLight = None  # pyright: ignore[reportAttributeAccessIssue]
 
     def start(self):""", """        self.light_buffer: BufferedLight = None  # pyright: ignore[reportAttributeAccessIssue]
         self.current_home: str = str(self.cfg('url', '') or '')
+        self.kiosk_id = None
+        self.crm_stop = None
+        self.crm_night = None
+        self.crm_wake_until = 0.0
+        self.crm_warned_night = False
+        self.crm_last_knob = 0.0
+        self.crm_last_activity = time.time()
+        self.crm_last_state = None
+        self.crm_lock = threading.RLock()  # button handler and timer both drive the browser and backlight
 
     def start(self):""", 'buttons init')
+    src = sub(src, """            self.listener.start()
+            self.log.debug('Successfully setup button listener')
+""", """            self.listener.start()
+            self.log.debug('Successfully setup button listener')
+            self.crm_stop = ThreadEvent()
+            Thread(target=self.crm_loop, name='crm-rack-timer', daemon=True).start()
+""", 'buttons timer start')
+    src = sub(src, """        self.log.info('Stopping Buttons service')
+""", """        self.log.info('Stopping Buttons service')
+        if self.crm_stop is not None:
+            self.crm_stop.set()
+            self.crm_stop = None
+""", 'buttons timer stop')
     src = sub(src, """            self.ha = HAManager(config=self.config, logger=self.log)
             self.ha.start()
             if self.ha is None:  # type: ignore
@@ -721,19 +1000,41 @@ def py_compile_ok(path: str) -> bool:
         return False
 
 
-# ---------------------------------------------------------------------------------------------
+
+def current_is_replaceable(name: str, current: str, stock: str):
+    """May we overwrite this file? Only if it's the original, ours, or what the 0.1 patches made"""
+    if current == stock:
+        return True, 'original'
+    ver = installed_version(current)
+    if ver:
+        return True, f'carthing-rack-monitor {ver}'
+    if name == 'page_renderer.py' and current == stock.replace(VIEWER_STOCK_LINE, VIEWER_V01_LINE, 1):
+        return True, 'carthing-rack-monitor 0.1 viewer patch'
+    if any(sig in current for sig in V01_SIGNATURES.get(name, [])):
+        return True, 'carthing-rack-monitor 0.1 patches'
+    return False, 'changed by something else (a kiosk update to a newer version?)'
+
 
 def detect_target(arg):
     if arg:
         return arg, os.path.abspath(arg) == CARTHING_DIR
     if os.path.isfile(os.path.join(CARTHING_DIR, 'mod_buttons.py')):
         return CARTHING_DIR, True
-    if os.path.isfile(os.path.join(HOST_DIR, 'mod_buttons.py')):
+    if os.path.isdir(HOST_REPO) or os.path.isfile(RULES_V4):
         return HOST_DIR, False
-    sys.exit('Could not find the kiosk scripts (/scripts on the Car Thing, /repo/files/data/scripts on the host). Use --target.')
+    sys.exit('This is neither the Car Thing (/scripts) nor the kiosk host (/repo). Use --target DIR to patch a scripts folder.')
 
 
-def install(folder: str, on_carthing: bool, check: bool) -> int:
+def write_atomic(path: str, text: str, mode_from: str = None):
+    tmp = path + '.crm-tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        f.write(text)
+    if mode_from and os.path.exists(mode_from):
+        shutil.copymode(mode_from, tmp)
+    os.replace(tmp, path)
+
+
+def install_files(folder: str, on_carthing: bool, check: bool, force: bool) -> int:
     print(f'carthing-rack-monitor {VERSION}: {"checking" if check else "installing"} in {folder}')
     plan = {}
     renderer_was_landscape = False
@@ -741,24 +1042,26 @@ def install(folder: str, on_carthing: bool, check: bool) -> int:
         path = os.path.join(folder, name)
         current = read(path)
         if current is None:
-            print(f'  {name}: missing')
+            print(f'  {name}: missing. Nothing changed.')
             return 1
         stock, where = find_stock(folder, name)
         if stock is None:
             print(f'  {name}: no original v2.0 copy found (looked at: {where}). Nothing changed.')
             print('  This installer only patches superbird-debian-kiosk v2.0 / v2.0.1.')
             return 1
-        if name == 'page_renderer.py' and installed_version(current) is None and \
-                "vnc_style = f'height: {smallnum}px; width: {bignum}px'\n            if self.config" in current:
+        ok, what = current_is_replaceable(name, current, stock)
+        if not ok and not force:
+            print(f'  {name}: {what}. Nothing changed.')
+            print('  If you are sure, run again with --force to replace it with the patched v2.0 file.')
+            return 1
+        if name == 'page_renderer.py' and what.endswith('0.1 viewer patch'):
             renderer_was_landscape = True
         try:
             new = patch(stock)
         except PatchError as ex:
             print(f'  {name}: {ex}. Nothing changed.')
             return 1
-        ver = installed_version(current)
-        state = 'already up to date' if current == new else (f'replacing {ver}' if ver else
-                                                          ('original' if current == stock else 'modified, starting over from the original'))
+        state = 'already up to date' if current == new else f'replacing: {what}'
         print(f'  {name}: original from {where}; {state}')
         plan[name] = (path, stock, new, current != new)
 
@@ -769,32 +1072,32 @@ def install(folder: str, on_carthing: bool, check: bool) -> int:
         print('Check only, nothing changed.')
         return 0
 
+    # compile every new file before replacing any, so a failure leaves everything as it was
+    for name, (path, stock, new, changed) in plan.items():
+        if not changed:
+            continue
+        tmp = path + '.crm-new.py'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            f.write(new)
+        good = py_compile_ok(tmp)
+        os.remove(tmp)
+        if not good:
+            print(f'  {name}: patched file does not compile. Nothing changed.')
+            return 1
     for name, (path, stock, new, changed) in plan.items():
         if not os.path.exists(path + STOCK_SUFFIX):
-            with open(path + STOCK_SUFFIX, 'w', encoding='utf-8') as f:
-                f.write(stock)
+            write_atomic(path + STOCK_SUFFIX, stock)
         if changed:
-            tmp = path + '.crm-tmp'
-            with open(tmp, 'w', encoding='utf-8') as f:
-                f.write(new)
-            shutil.copymode(path, tmp)
-            if not py_compile_ok(tmp):
-                os.remove(tmp)
-                print('Stopped before writing that file. Run with --uninstall to put any already-patched files back.')
-                return 1
-            os.replace(tmp, path)
+            write_atomic(path, new, mode_from=path)
     if on_carthing:
         for note in migrate_config(False, renderer_was_landscape):
             print(f'  config: {note}')
         restart_kiosk(False)
-    else:
-        print('  host copy updated. Before "Update to Latest" in the Host Maintenance Center, run:')
-        print(f'    sudo git -C {HOST_REPO} stash      then run this installer again afterwards')
     print('Done. Set sites on the config page, Kiosk Sites tab.')
     return 0
 
 
-def uninstall(folder: str, on_carthing: bool, check: bool) -> int:
+def uninstall_files(folder: str, on_carthing: bool, check: bool) -> int:
     print(f'carthing-rack-monitor {VERSION}: {"checking uninstall" if check else "uninstalling"} in {folder}')
     restored = 0
     for name in PATCHES:
@@ -807,14 +1110,13 @@ def uninstall(folder: str, on_carthing: bool, check: bool) -> int:
         if current == stock:
             print(f'  {name}: already original')
             continue
+        ok, what = current_is_replaceable(name, current or '', stock)
+        if current is not None and not ok:
+            print(f'  {name}: {what}; left as is')
+            continue
         print(f'  {name}: restoring original (from {where})')
         if not check:
-            tmp = path + '.crm-tmp'
-            with open(tmp, 'w', encoding='utf-8') as f:
-                f.write(stock)
-            if os.path.exists(path):
-                shutil.copymode(path, tmp)
-            os.replace(tmp, path)
+            write_atomic(path, stock, mode_from=path)
         restored += 1
     if on_carthing and restored:
         if os.path.exists(CONFIG_JSON + '.crm-backup'):
@@ -824,19 +1126,117 @@ def uninstall(folder: str, on_carthing: bool, check: bool) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------------------------
+# host Pi: port forwards
+# ---------------------------------------------------------------------------------------------
+
+def fixed_rules(text: str, keep_devtools: bool):
+    """Forward on every interface except the Car Thing's USB link; optionally drop the DevTools forward"""
+    out, notes = [], []
+    for line in text.splitlines(keepends=True):
+        if not keep_devtools and f'--dport {DEVTOOLS_PORT}' in line and '192.168.7.2' in line:
+            notes.append('removed DevTools forward: ' + line.strip())
+            continue
+        if line.startswith('-A PREROUTING') and ' -i wlan0 ' in line and 'DNAT' in line:
+            line = line.replace(' -i wlan0 ', ' ! -i usb0 ')
+            notes.append('Ethernet + Wi-Fi: ' + line.strip())
+        out.append(line)
+    return ''.join(out), notes
+
+
+def apply_rules():
+    with open(RULES_V4, 'rb') as rules:
+        subprocess.run(['iptables-restore'], stdin=rules, check=True)
+
+
+def host_install(check: bool, keep_devtools: bool) -> int:
+    print(f'carthing-rack-monitor {VERSION}: {"checking" if check else "setting up"} the host Pi')
+    status = 0
+    # 1. port forwards
+    rules = read(RULES_V4)
+    if rules is None:
+        print(f'  {RULES_V4} not found: skipped the port forward fix (is this the kiosk host?)')
+        status = 1
+    else:
+        new, notes = fixed_rules(rules, keep_devtools)
+        if keep_devtools and f'--dport {DEVTOOLS_PORT}' not in rules:
+            print('  note: the DevTools forward is already gone; --keep-devtools does not add it back')
+        if new == rules:
+            print('  port forwards: already set')
+        else:
+            for note in notes:
+                print(f'  port forwards: {"would apply " if check else ""}{note}')
+            if not check:
+                if not os.path.exists(RULES_V4 + '.crm-backup'):
+                    shutil.copy2(RULES_V4, RULES_V4 + '.crm-backup')
+                write_atomic(RULES_V4, new, mode_from=RULES_V4)
+                try:
+                    apply_rules()
+                    print('  port forwards: loaded')
+                except Exception as ex:
+                    print(f'  port forwards: saved, but loading them failed ({ex}). They load at next boot.')
+                    status = 1
+    # 2. undo patches an older version put in /repo (the Car Thing never reads them)
+    if os.path.isdir(HOST_DIR):
+        for name in PATCHES:
+            path = os.path.join(HOST_DIR, name)
+            current = read(path)
+            stock, where = find_stock(HOST_DIR, name)
+            if current is None or stock is None or current == stock:
+                continue
+            ok, what = current_is_replaceable(name, current, stock)
+            if not ok:
+                continue
+            print(f'  /repo: {"would restore" if check else "restoring"} original {name} (was {what})')
+            if not check:
+                write_atomic(path, stock, mode_from=path)
+        for leftover in sorted(os.listdir(HOST_DIR)):
+            if leftover.endswith(STOCK_SUFFIX):
+                print(f'  /repo: {"would remove" if check else "removing"} {leftover}')
+                if not check:
+                    os.remove(os.path.join(HOST_DIR, leftover))
+    print('Check only, nothing changed.' if check else
+          'Done. Run this again after "Update to Latest": the update rewrites the port forwards.')
+    return status
+
+
+def host_uninstall(check: bool) -> int:
+    print(f'carthing-rack-monitor {VERSION}: {"checking uninstall" if check else "uninstalling"} on the host Pi')
+    backup = RULES_V4 + '.crm-backup'
+    if not os.path.exists(backup):
+        print('  port forwards: no backup from this installer, left as is')
+    else:
+        print(f'  port forwards: {"would restore" if check else "restoring"} the originals from {backup}')
+        print('  note: the original forwards only work over Wi-Fi (wlan0)')
+        if not check:
+            shutil.copy2(backup, RULES_V4)
+            try:
+                apply_rules()
+            except Exception as ex:
+                print(f'  loading them failed ({ex}). They load at next boot.')
+    print('Check only, nothing changed.' if check else 'Done.')
+    return 0
+
+
 def main():
-    ap = argparse.ArgumentParser(description='carthing-rack-monitor kiosk patch installer')
-    ap.add_argument('--uninstall', action='store_true', help='restore the original files')
+    ap = argparse.ArgumentParser(description='carthing-rack-monitor installer: run it on the Car Thing and on the host Pi')
+    ap.add_argument('--uninstall', action='store_true', help='undo what this installer changed')
     ap.add_argument('--check', action='store_true', help='show what would happen, change nothing')
-    ap.add_argument('--target', help='kiosk scripts folder (default: detect)')
+    ap.add_argument('--keep-devtools', action='store_true', help='host: keep the LAN forward to Chromium DevTools (port 9223)')
+    ap.add_argument('--force', action='store_true', help='Car Thing: replace kiosk files even if something else changed them')
+    ap.add_argument('--target', help='patch this kiosk scripts folder instead of detecting the device')
     ap.add_argument('--version', action='version', version=VERSION)
     args = ap.parse_args()
     folder, on_carthing = detect_target(args.target)
     if not args.check and os.geteuid() != 0:
         sys.exit('Run with sudo.')
+    if args.target or on_carthing:
+        if args.uninstall:
+            return uninstall_files(folder, on_carthing, args.check)
+        return install_files(folder, on_carthing, args.check, args.force)
     if args.uninstall:
-        return uninstall(folder, on_carthing, args.check)
-    return install(folder, on_carthing, args.check)
+        return host_uninstall(args.check)
+    return host_install(args.check, args.keep_devtools)
 
 
 if __name__ == '__main__':

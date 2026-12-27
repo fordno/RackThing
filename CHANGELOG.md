@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.4.0 (2026-12-26)
+- **Return to Button 1** after N quiet minutes (no button presses or page changes), set on Kiosk Sites
+- **Knob turn: Cycle sites** steps through the Kiosk Sites (when Home Assistant isn't set up)
+- **Night Schedule** on the Screen tab: dim or backlight off between two times; a button press wakes it for
+  2 minutes; a restart can't leave the night level on during the day
+- Host Pi mode: the installer fixes the port forwards for Ethernet, removes the DevTools LAN forward
+  (`--keep-devtools` keeps it), and undoes the old `/repo` patch from 1.0-1.3 (the Car Thing never used it)
+- Safety: never replaces a kiosk file it doesn't recognise (such as after a kiosk update to a newer
+  version; `--force` overrides), and compiles every patched file before replacing any
+- Fix: the back button could close the kiosk's own tab if a link opened a new tab on the same site; the
+  kiosk tab is now tracked by its id
+- Fix: button presses and the new timer can't drive the browser at the same time
+
 ## 1.3.1 (2026-12-26)
 - Fix: Screen Brightness at the top of the slider (256) turned the screen off, an upstream off-by-one
   (256 becomes backlight value 0, which means off). The slider now tops out at 255 (brightest), and the
