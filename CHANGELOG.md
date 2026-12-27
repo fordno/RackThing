@@ -1,8 +1,16 @@
 # Changelog
 
-## Unreleased: v1.0 in progress
-- Planned: proper config fields for button sites, viewer orientation setting, no xdotool dependency,
-  DevTools port read from config, one installer with uninstall that also updates the host's /repo copy
+## 1.0.0 (2026-12-26)
+- One installer (`installer/crm_install.py`) replaces the six 0.1 patch scripts
+- Config page: new **Site Buttons** tab (Button 1-4, Button 5/m, button-next-to-knob action) and a
+  **Web Viewer Orientation** setting on the Screen tab
+- Back button uses DevTools for history too, so xdotool is no longer needed
+- DevTools port is read from the kiosk's own Chromium settings, and the current site starts from the
+  configured URL after a restart
+- Home Assistant keeps working when configured: knob light control and per-button scenes as before
+- Patches start from the checked original file every time; safe to re-run; `--check` and `--uninstall`
+- Car Thing: site URLs typed into the Home Assistant boxes move to the new fields automatically
+- Button simulator shows each button's site on hover
 
 ## 0.1.0 (2026-12-26): current working state
 - Faceplate: 1U, 6-pocket magnet grid (12 magnets), Pi Zero 2 W posts with heat-set inserts, USB-C pass-through

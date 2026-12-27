@@ -34,12 +34,12 @@ ssh superbird@fe80::<pi-address>%usb0
 
 | Symptom | Fix |
 |---|---|
-| Web UI screen viewer shows the landscape screen inside a tall portrait box | Apply `patches/06_landscape_viewer.sh` |
+| Web UI screen viewer shows the landscape screen inside a tall portrait box | Config page → **Screen** → **Web Viewer Orientation** → Landscape (needs the installer) |
 | `journalctl -u kiosk` shows nothing | Use `sudo`. The service also clears its logs every time it starts |
 | Clock is several hours off | `sudo timedatectl set-timezone <Your/Zone>` on the Car Thing |
-| A site button opens a normal browser window with tabs and an address bar | You have the older patch that opened a new tab. Apply `04_site_buttons_navigate.py` |
 | Site button does nothing | Check the Kiosk log for "Could not switch kiosk". Close the web UI's Browser DevTools page |
-| Back button doesn't return from a link that opened a new tab | Apply `02_back_button_tabs.py` |
+| Back button doesn't return from a link that opened a new tab | Run the installer; check **Button next to knob** is set to Browser back |
+| Installer says "no original v2.0 copy found" | The kiosk files aren't v2.0, or were edited by hand with no backup. On the host: `sudo git -C /repo checkout files/data/scripts` restores the originals |
 
 ## Host Pi
 

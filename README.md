@@ -6,9 +6,7 @@ The Car Thing runs a fullscreen Chromium kiosk, holds onto a 1U faceplate with m
 hosted by a **Raspberry Pi Zero 2 W** with a **Waveshare Ethernet/USB HUB HAT (B)** mounted behind
 the panel, so the display runs wired from the rack switch.
 
-> **Status:** working, personal project. The button patches here are the current working state;
-> a cleaner v1.0 installer (proper config fields, viewer orientation setting, uninstall) is in progress.
-> Provided as-is, with no support promised.
+> **Status:** v1.0, working personal project. Provided as-is, with no support promised.
 
 ## What's in this repo
 
@@ -17,7 +15,7 @@ the panel, so the display runs wired from the rack switch.
 | [`docs/flashing.md`](docs/flashing.md) | Backing up and flashing the Car Thing with the kiosk image |
 | [`docs/host-setup.md`](docs/host-setup.md) | Setting up the Pi Zero 2 W host (Bullseye), Wi-Fi, Ethernet HAT |
 | [`docs/troubleshooting.md`](docs/troubleshooting.md) | Every problem hit along the way and its fix |
-| [`patches/`](patches/) | Changes to the kiosk: top buttons switch sites, smarter back button, landscape web viewer |
+| [`installer/`](installer/) | One script that adds the site buttons, back button and viewer setting to the kiosk (and removes them) |
 
 ## Get the faceplate
 
@@ -59,12 +57,43 @@ build plate only, front face down. About 38 g and 1 h 15 min.
 - **Pi Zero 2 W:** Raspberry Pi OS Lite (Legacy Bullseye, 64-bit) running the kiosk's host setup
   (`prep_host.sh`): USB networking, internet sharing for the Car Thing, port forwards,
   Host Maintenance Center
-- **This repo's patches** (see [`patches/`](patches/)):
-  - Top buttons 1-4 (and **m**) each load a different site, fullscreen in the kiosk tab
-  - Back button closes an extra tab if one opened, otherwise steps back through the page history
-  - Home Assistant is skipped when no token is set (it still works if you configure it)
-  - Dial is unassigned (scrolling with it stutters without GPU acceleration; touch scrolling works well)
-  - Web UI screen viewer shows landscape instead of a portrait box
+- **This repo's installer** (see [`installer/`](installer/)):
+  - A **Site Buttons** tab on the config page: one URL per top button (1-4 and **m**), loaded
+    fullscreen in the kiosk tab
+  - Back button closes an extra tab if one opened, otherwise steps back one page
+    (or calls a Home Assistant scene, if you pick that)
+  - **Web Viewer Orientation** setting, so the config page's screen viewer matches your screen
+  - Home Assistant is optional: skipped without a token, and the knob and buttons work as before with one
+  - Knob does nothing without Home Assistant (scrolling with it stutters without GPU acceleration;
+    touch scrolling works well)
+  - Nothing extra to install on the Car Thing: it uses Python's standard library only
+
+## Install
+
+You need a Car Thing running superbird-debian-kiosk **v2.0** and its host Pi already set up
+(see [`docs/`](docs/)). Run the installer on **both**: the Car Thing (live files) and the host Pi
+(the copy the Host Maintenance Center keeps).
+
+From your computer, with this repo downloaded (**Code → Download ZIP**) and extracted:
+
+```bash
+# 1. copy the installer to the host Pi and run it there
+scp -r installer superbird@<host-ip>:~/
+ssh -t superbird@<host-ip> "sudo python3 ~/installer/crm_install.py"
+
+# 2. copy it on to the Car Thing (through the Pi) and run it there
+scp -J superbird@<host-ip> -r installer superbird@192.168.7.2:~/
+ssh -J superbird@<host-ip> -t superbird@192.168.7.2 "sudo python3 ~/installer/crm_install.py"
+```
+
+`192.168.7.2` is the Car Thing's address on its USB link to the Pi; `-J` hops through the Pi.
+
+Then open `http://<host-ip>/` → **Site Buttons** tab, put a full URL in each button you want,
+and **Save**. On the **Screen** tab, set **Web Viewer Orientation** to **Landscape** if you
+flashed the landscape image.
+
+Other options: `--check` shows what it would do without changing anything, and `--uninstall`
+puts the original files back. Run it again after a kiosk update.
 
 ## Security notes
 
