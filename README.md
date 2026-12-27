@@ -8,6 +8,15 @@ the panel, so the display runs wired from the rack switch.
 
 > **Status:** v1.0, working personal project. Provided as-is, with no support promised.
 
+## Config page
+
+The installer adds a **Kiosk Sites** tab, rack display options, and dark and light themes to the
+kiosk's own config page:
+
+| Dark | Light |
+|---|---|
+| ![Config page, dark theme](docs/images/config-dark.png) | ![Config page, light theme](docs/images/config-light.png) |
+
 ## What's in this repo
 
 | Folder | Contents |
@@ -15,6 +24,7 @@ the panel, so the display runs wired from the rack switch.
 | [`docs/flashing.md`](docs/flashing.md) | Backing up and flashing the Car Thing with the kiosk image |
 | [`docs/host-setup.md`](docs/host-setup.md) | Setting up the Pi Zero 2 W host (Bullseye), Wi-Fi, Ethernet HAT |
 | [`docs/troubleshooting.md`](docs/troubleshooting.md) | Every problem hit along the way and its fix |
+| [`tests/`](tests/) | Installer and kiosk tests against the real upstream kiosk code |
 | [`installer/`](installer/) | One script that adds the site buttons, back button and viewer setting to the kiosk (and removes them) |
 
 ## Get the faceplate
