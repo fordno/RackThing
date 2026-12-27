@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0 (2026-12-26)
+- Automatic re-apply after kiosk updates: the installer keeps a copy of itself in `/opt/carthing-rack-monitor`
+  and adds `crm-reapply.service` on the Car Thing (checks at every boot, before the kiosk starts) and
+  `crm-forwards.path` on the host Pi (re-fixes the port forwards whenever they're rewritten). Remembers
+  `--keep-devtools`; `--no-autofix` skips it; `--uninstall` removes it
+
 ## 1.5.0 (2026-12-26)
 - **Knob press** goes to the home page (the Browser URL) when Home Assistant isn't set up; setting on
   Kiosk Sites (Home page or Nothing)

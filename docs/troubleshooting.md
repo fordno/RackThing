@@ -50,7 +50,7 @@ ssh superbird@fe80::<pi-address>%usb0
 | Wi-Fi never connects | rfkill soft block. See [host setup step 3](host-setup.md#3-if-wi-fi-never-connects) |
 | HAT on, but no `eth0` and the Car Thing link is gone too | Something is in the Pi's micro USB data port (unplug it), or the pogo pins aren't contacting (screws snug, boards aligned). Reboot after fixing |
 | On Ethernet: web UI (`http://<host-ip>/`) and `ssh -p 2022` refused, but `:9090` works | The forwards only match `wlan0`. Run the installer on the Pi, or see [host setup step 7](host-setup.md#7-wired-ethernet-with-the-waveshare-hat) |
-| Site buttons and the theme are gone after "Update to Latest" | The update replaces the Car Thing's kiosk files and rewrites the Pi's forwards. Run the installer on both again |
+| Site buttons and the theme are gone after "Update to Latest" | The auto re-apply service puts them back at the next boot. Check `journalctl -u crm-reapply` on the Car Thing; if it says the kiosk version is newer than 2.0.1, this project doesn't support it yet. Installed with `--no-autofix`? Run the installer on both again |
 | Installer: "changed by something else (a kiosk update to a newer version?)" | The kiosk files aren't 2.0/2.0.1 anymore, or were hand-edited. `--force` replaces them with the patched 2.0 files (only if you're sure they're 2.0) |
 | Browser DevTools page in the web UI is blank | The installer removes the LAN forward for it. Run the Pi installer with `--keep-devtools` to keep it |
 | Screen stays dim during the day | Check **Night Schedule** times on the Screen tab (24-hour HH:MM). Press a button to brighten it for 2 minutes |

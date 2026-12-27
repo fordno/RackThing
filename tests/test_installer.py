@@ -125,3 +125,46 @@ rc, out = run(crm.host_uninstall, False); assert open(crm.RULES_V4).read() == RU
 open(crm.RULES_V4, 'w').write(RULES); os.remove(crm.RULES_V4 + '.crm-backup')
 rc, out = run(crm.host_install, False, True); new = open(crm.RULES_V4).read(); assert '9223' in new and 'wlan0' not in new
 print('7 host mode (forwards, DevTools removal, --keep-devtools, /repo cleanup, uninstall) OK')
+
+# 8 auto re-apply: Car Thing
+crm.PERSIST_DIR = T + '/opt/crm'; crm.UNIT_DIR = T + '/systemd'; os.makedirs(crm.UNIT_DIR)
+ran = []
+crm.systemctl = lambda *a: ran.append(a)
+active = {'kiosk': False}; crm.kiosk_is_running = lambda: active['kiosk']
+restarts = []; crm.restart_kiosk = lambda check: restarts.append(check)
+d = fresh(T + '/g')
+rc, out = run(crm.install_files, d, True, False, False, True, True); assert rc == 0 and 'auto re-apply: on' in out, out
+assert os.path.exists(crm.UNIT_DIR + '/crm-reapply.service') and os.path.exists(crm.PERSIST_DIR + '/crm_install.py')
+assert ('enable', 'crm-reapply.service') in ran and 'Before=kiosk.service' in open(crm.UNIT_DIR + '/crm-reapply.service').read()
+rc, out = run(crm.reapply, d, True); assert rc == 0 and 'in place' in out, out
+# a kiosk update wipes /scripts and copies fresh upstream files in
+shutil.rmtree(d); shutil.copytree(UP, d); restarts.clear()
+rc, out = run(crm.reapply, d, True); assert rc == 0 and 'putting them back' in out and all(crm.MARKER in t for t in files(d).values()), out
+assert restarts == [], 'no restart at boot (kiosk not started yet)'
+shutil.rmtree(d); shutil.copytree(UP, d); active['kiosk'] = True
+rc, out = run(crm.reapply, d, True); assert restarts == [False], 'restart when the kiosk is already running'
+# a newer kiosk version: refuses, leaves it alone
+shutil.rmtree(d); shutil.copytree(UP, d); open(d + '/mod_buttons.py', 'a').write('\n# newer\n')
+rc, out = run(crm.reapply, d, True); assert rc == 1 and 'no original v2.0 copy' in out, out
+# uninstall removes the service and the saved copy
+run(crm.install_files, fresh(T + '/g'), True, False, False, False, True)
+rc, out = run(crm.uninstall_files, T + '/g', True, False)
+assert not os.path.exists(crm.UNIT_DIR + '/crm-reapply.service') and not os.path.exists(crm.PERSIST_DIR), out
+print('8 Car Thing auto re-apply (boot check, after kiosk update, newer kiosk refused, uninstall) OK')
+
+# 9 auto re-apply: host
+open(crm.RULES_V4, 'w').write(RULES)
+for f in [crm.RULES_V4 + '.crm-backup']:
+    if os.path.exists(f): os.remove(f)
+ran.clear(); rc, out = run(crm.host_install, False, False, True); assert rc == 0, out
+assert os.path.exists(crm.UNIT_DIR + '/crm-forwards.path') and 'PathChanged=' in open(crm.UNIT_DIR + '/crm-forwards.path').read()
+assert ('start', 'crm-forwards.path') in ran and json.load(open(crm.PERSIST_DIR + '/settings.json')) == {'keep_devtools': False}
+open(crm.RULES_V4, 'w').write(RULES)          # "Update to Latest" rewrites the forwards
+rc, out = run(crm.reapply, crm.HOST_DIR, False); new = open(crm.RULES_V4).read()
+assert 'wlan0' not in new and '9223' not in new, out
+rc, out = run(crm.reapply, crm.HOST_DIR, False); assert 'already set' in out
+# --keep-devtools is remembered by the service
+open(crm.RULES_V4, 'w').write(RULES); run(crm.host_install, False, True, True)
+open(crm.RULES_V4, 'w').write(RULES); run(crm.reapply, crm.HOST_DIR, False); assert '9223' in open(crm.RULES_V4).read()
+rc, out = run(crm.host_uninstall, False); assert not os.path.exists(crm.UNIT_DIR + '/crm-forwards.path') and not os.path.exists(crm.PERSIST_DIR)
+print('9 host auto re-apply (path watch, after update, keep-devtools remembered, uninstall) OK')

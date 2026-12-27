@@ -56,6 +56,7 @@ sudo python3 crm_install.py --check          show what would change, change noth
 sudo python3 crm_install.py --uninstall      undo (original kiosk files / original port forwards)
 sudo python3 crm_install.py --keep-devtools  host: keep the DevTools forward (port 9223)
 sudo python3 crm_install.py --force          Car Thing: replace kiosk files something else changed
+sudo python3 crm_install.py --no-autofix     don't set up the automatic re-apply service
 sudo python3 crm_install.py --target DIR     patch a scripts folder somewhere else
 ```
 
@@ -66,6 +67,16 @@ The Host Maintenance Center's **Update to Latest** runs the kiosk's own installe
 - The Car Thing's `/scripts` folder is deleted and copied fresh, so this installer's changes are gone.
 - The host's setup runs again and writes the port forwards back to `wlan0` only, DevTools included.
 
-After an update, run the installer again on **both** devices. Your settings are kept in
-`/etc/kiosk/config.json`, so the sites and other options come back as they were. If the update
-brought a kiosk version newer than 2.0.1, the Car Thing installer refuses rather than mixing versions.
+The installer handles this on its own unless you pass `--no-autofix`. It keeps a copy of itself in
+`/opt/carthing-rack-monitor` (outside the folders the update replaces) and adds:
+
+| Device | Service | When it runs |
+|---|---|---|
+| Car Thing | `crm-reapply.service` | Every boot, before the kiosk starts. The update reboots the Car Thing, so the changes are back before the kiosk loads. If they're already in place it does nothing |
+| Host Pi | `crm-forwards.path` + `crm-forwards.service` | Whenever `/etc/iptables/rules.v4` changes (the update rewrites it), and at boot. Remembers `--keep-devtools` |
+
+Your settings are kept in `/etc/kiosk/config.json`, so sites and options come back as they were.
+If the update brought a kiosk version newer than 2.0.1, the Car Thing service refuses rather than
+mixing versions; the kiosk then runs stock until this project supports the new version.
+Check what it did with `journalctl -u crm-reapply` (Car Thing) or `journalctl -u crm-forwards` (Pi).
+`--uninstall` removes the services and the saved copy.

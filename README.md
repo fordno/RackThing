@@ -119,8 +119,13 @@ and **Save**. On the **Screen** tab, set **Web Viewer Orientation** to **Landsca
 flashed the landscape image.
 
 Other options: `--check` shows what it would do without changing anything, and `--uninstall`
-undoes it. **Run it again on both devices after "Update to Latest"** in the Host Maintenance
-Center: the update replaces the Car Thing's kiosk files and rewrites the Pi's port forwards.
+undoes it.
+
+**Kiosk updates:** "Update to Latest" in the Host Maintenance Center replaces the Car Thing's kiosk
+files and rewrites the Pi's port forwards. The installer sets up a small service on each device that
+puts everything back on its own: the Car Thing checks at every boot (the update reboots it), and the
+Pi watches its port forward rules. Skip it with `--no-autofix`, and then re-run the installer on
+both devices after each update.
 
 ## Security notes
 

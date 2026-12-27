@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""carthing-rack-monitor installer (v1.5.0)
+"""carthing-rack-monitor installer (v1.6.0)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -26,10 +26,16 @@ Run it on both devices:
   sudo python3 crm_install.py               install, or update an older version
   sudo python3 crm_install.py --uninstall   undo everything this installer changed
   sudo python3 crm_install.py --check       show what it would do, change nothing
+  sudo python3 crm_install.py --no-autofix  install without the automatic re-apply service
+
+Unless --no-autofix is given, it keeps a copy of itself in /opt/carthing-rack-monitor and adds a small
+service that puts its changes back on its own: on the Car Thing at every boot (a kiosk update reboots
+it), on the host Pi whenever the port forward rules are rewritten.
 
 Kiosk files are always patched from the original upstream file, checked by SHA-256. A file that
 is neither original nor ours (for example after a kiosk update to a newer version) is left alone.
-After "Update to Latest" in the Host Maintenance Center, run this again on both devices.
+After "Update to Latest" in the Host Maintenance Center, the services re-apply everything; without
+them, run this again on both devices.
 """
 import argparse
 import hashlib
@@ -39,7 +45,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.5.0'
+VERSION = '1.6.0'
 MARKER = f'# carthing-rack-monitor {VERSION}'
 MARKER_PREFIX = '# carthing-rack-monitor '
 STOCK_SUFFIX = '.crm-stock'
@@ -1051,7 +1057,7 @@ def write_atomic(path: str, text: str, mode_from: str = None):
     os.replace(tmp, path)
 
 
-def install_files(folder: str, on_carthing: bool, check: bool, force: bool) -> int:
+def install_files(folder: str, on_carthing: bool, check: bool, force: bool, restart: bool = True, autofix: bool = False) -> int:
     print(f'carthing-rack-monitor {VERSION}: {"checking" if check else "installing"} in {folder}')
     plan = {}
     renderer_was_landscape = False
@@ -1086,6 +1092,8 @@ def install_files(folder: str, on_carthing: bool, check: bool, force: bool) -> i
         if on_carthing:
             for note in migrate_config(True, renderer_was_landscape):
                 print(f'  config: would {note}')
+            if autofix:
+                print('  auto re-apply: would set up (re-applies after kiosk updates, checked at every boot)')
         print('Check only, nothing changed.')
         return 0
 
@@ -1109,7 +1117,10 @@ def install_files(folder: str, on_carthing: bool, check: bool, force: bool) -> i
     if on_carthing:
         for note in migrate_config(False, renderer_was_landscape):
             print(f'  config: {note}')
-        restart_kiosk(False)
+        if autofix:
+            install_autofix(True)
+        if restart:
+            restart_kiosk(False)
     print('Done. Set sites on the config page, Kiosk Sites tab.')
     return 0
 
@@ -1135,6 +1146,8 @@ def uninstall_files(folder: str, on_carthing: bool, check: bool) -> int:
         if not check:
             write_atomic(path, stock, mode_from=path)
         restored += 1
+    if on_carthing:
+        remove_autofix(check)
     if on_carthing and restored:
         if os.path.exists(CONFIG_JSON + '.crm-backup'):
             print(f'  your settings from before install are saved in {CONFIG_JSON}.crm-backup')
@@ -1166,7 +1179,7 @@ def apply_rules():
         subprocess.run(['iptables-restore'], stdin=rules, check=True)
 
 
-def host_install(check: bool, keep_devtools: bool) -> int:
+def host_install(check: bool, keep_devtools: bool, autofix: bool = False) -> int:
     print(f'carthing-rack-monitor {VERSION}: {"checking" if check else "setting up"} the host Pi')
     status = 0
     # 1. port forwards
@@ -1212,13 +1225,17 @@ def host_install(check: bool, keep_devtools: bool) -> int:
                 print(f'  /repo: {"would remove" if check else "removing"} {leftover}')
                 if not check:
                     os.remove(os.path.join(HOST_DIR, leftover))
-    print('Check only, nothing changed.' if check else
-          'Done. Run this again after "Update to Latest": the update rewrites the port forwards.')
+    if autofix and check:
+        print('  auto re-apply: would set up (re-applies whenever the port forward rules are rewritten)')
+    elif autofix:
+        install_autofix(False, keep_devtools)
+    print('Check only, nothing changed.' if check else 'Done.')
     return status
 
 
 def host_uninstall(check: bool) -> int:
     print(f'carthing-rack-monitor {VERSION}: {"checking uninstall" if check else "uninstalling"} on the host Pi')
+    remove_autofix(check)
     backup = RULES_V4 + '.crm-backup'
     if not os.path.exists(backup):
         print('  port forwards: no backup from this installer, left as is')
@@ -1235,6 +1252,118 @@ def host_uninstall(check: bool) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------------------------
+# automatic re-apply after kiosk updates
+# ---------------------------------------------------------------------------------------------
+
+PERSIST_DIR = '/opt/carthing-rack-monitor'
+UNIT_DIR = '/etc/systemd/system'
+SETTINGS_FILE = 'settings.json'
+
+CARTHING_UNITS = {
+    'crm-reapply.service': """[Unit]
+Description=carthing-rack-monitor: put the kiosk changes back after a kiosk update
+Before=kiosk.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/carthing-rack-monitor/crm_install.py --reapply
+
+[Install]
+WantedBy=multi-user.target
+""",
+}
+
+HOST_UNITS = {
+    'crm-forwards.service': """[Unit]
+Description=carthing-rack-monitor: keep the Car Thing port forwards working on every network interface
+After=netfilter-persistent.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/carthing-rack-monitor/crm_install.py --reapply
+
+[Install]
+WantedBy=multi-user.target
+""",
+    'crm-forwards.path': """[Unit]
+Description=carthing-rack-monitor: watch the port forward rules (a kiosk update rewrites them)
+
+[Path]
+PathChanged=/etc/iptables/rules.v4
+Unit=crm-forwards.service
+
+[Install]
+WantedBy=multi-user.target
+""",
+}
+
+
+def systemctl(*args):
+    subprocess.run(['systemctl', *args], check=False)
+
+
+def saved_settings() -> dict:
+    try:
+        with open(os.path.join(PERSIST_DIR, SETTINGS_FILE), encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def install_autofix(on_carthing: bool, keep_devtools: bool = False):
+    """Keep a copy of this installer outside the kiosk folders, plus a service that re-runs it"""
+    os.makedirs(PERSIST_DIR, exist_ok=True)
+    me = os.path.abspath(__file__)
+    target = os.path.join(PERSIST_DIR, 'crm_install.py')
+    if me != os.path.abspath(target):
+        shutil.copy2(me, target)
+    with open(os.path.join(PERSIST_DIR, SETTINGS_FILE), 'w', encoding='utf-8') as f:
+        json.dump({'keep_devtools': bool(keep_devtools)}, f)
+    units = CARTHING_UNITS if on_carthing else HOST_UNITS
+    for name, text in units.items():
+        write_atomic(os.path.join(UNIT_DIR, name), text)
+    systemctl('daemon-reload')
+    systemctl('enable', *units.keys())
+    if not on_carthing:
+        systemctl('start', 'crm-forwards.path')
+    what = 'after a kiosk update (checked at every boot)' if on_carthing else 'whenever something rewrites the port forwards'
+    print(f'  auto re-apply: on, {what}')
+
+
+def remove_autofix(check: bool):
+    units = [n for n in list(CARTHING_UNITS) + list(HOST_UNITS) if os.path.exists(os.path.join(UNIT_DIR, n))]
+    if not units and not os.path.isdir(PERSIST_DIR):
+        return
+    print(f'  auto re-apply: {"would remove" if check else "removing"} {", ".join(units) or "saved copy"}')
+    if check:
+        return
+    if units:
+        systemctl('disable', '--now', *units)
+        for name in units:
+            os.remove(os.path.join(UNIT_DIR, name))
+        systemctl('daemon-reload')
+    shutil.rmtree(PERSIST_DIR, ignore_errors=True)
+
+
+def kiosk_is_running() -> bool:
+    try:
+        return subprocess.run(['systemctl', 'is-active', '--quiet', 'kiosk'], check=False).returncode == 0
+    except Exception:
+        return False
+
+
+def reapply(folder: str, on_carthing: bool) -> int:
+    """Run by the auto re-apply service: do nothing if everything is already in place"""
+    if on_carthing:
+        if all(installed_version(read(os.path.join(folder, n))) == VERSION for n in PATCHES):
+            print(f'carthing-rack-monitor {VERSION}: kiosk changes in place')
+            return 0
+        print(f'carthing-rack-monitor {VERSION}: kiosk changes missing (kiosk update?), putting them back')
+        return install_files(folder, True, False, False, restart=kiosk_is_running(), autofix=False)
+    return host_install(False, bool(saved_settings().get('keep_devtools')), autofix=False)
+
+
 def main():
     ap = argparse.ArgumentParser(description='carthing-rack-monitor installer: run it on the Car Thing and on the host Pi')
     ap.add_argument('--uninstall', action='store_true', help='undo what this installer changed')
@@ -1242,18 +1371,23 @@ def main():
     ap.add_argument('--keep-devtools', action='store_true', help='host: keep the LAN forward to Chromium DevTools (port 9223)')
     ap.add_argument('--force', action='store_true', help='Car Thing: replace kiosk files even if something else changed them')
     ap.add_argument('--target', help='patch this kiosk scripts folder instead of detecting the device')
+    ap.add_argument('--no-autofix', action='store_true', help='skip the service that re-applies changes after kiosk updates')
+    ap.add_argument('--reapply', action='store_true', help=argparse.SUPPRESS)  # used by that service
     ap.add_argument('--version', action='version', version=VERSION)
     args = ap.parse_args()
     folder, on_carthing = detect_target(args.target)
     if not args.check and os.geteuid() != 0:
         sys.exit('Run with sudo.')
+    autofix = not args.no_autofix and not args.target
+    if args.reapply:
+        return reapply(folder, on_carthing)
     if args.target or on_carthing:
         if args.uninstall:
             return uninstall_files(folder, on_carthing, args.check)
-        return install_files(folder, on_carthing, args.check, args.force)
+        return install_files(folder, on_carthing, args.check, args.force, autofix=autofix)
     if args.uninstall:
         return host_uninstall(args.check)
-    return host_install(args.check, args.keep_devtools)
+    return host_install(args.check, args.keep_devtools, autofix=autofix)
 
 
 if __name__ == '__main__':
