@@ -64,7 +64,7 @@ build plate only, front face down. About 38 g and 1 h 15 min.
     (or calls a Home Assistant scene, if you pick that)
   - **Web Viewer Orientation** setting, so the config page's screen viewer matches your screen
   - A **Show Home Assistant settings** switch that hides the Home Assistant tabs when you don't use it
-  - A dark theme for the config page (switch back to the original look under **Screen**)
+  - Dark and light themes for the config page, with a switch at the top right (or the original look, under **Screen**)
   - Home Assistant is optional: skipped without a token, and the knob and buttons work as before with one
   - Knob does nothing without Home Assistant (scrolling with it stutters without GPU acceleration;
     touch scrolling works well)

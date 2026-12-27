@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0 (2026-12-26)
+- Light theme, with a **Light mode** switch at the top right of every web UI page (each browser remembers
+  its choice); **Config Page Theme** now offers Dark, Light or Original as the default
+
 ## 1.2.0 (2026-12-26)
 - Dark theme for the web UI (config page, logs, DevTools page), with a **Config Page Theme** setting
   on the Screen tab to go back to the original look

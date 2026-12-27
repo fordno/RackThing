@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""carthing-rack-monitor installer (v1.2.0)
+"""carthing-rack-monitor installer (v1.3.0)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -7,7 +7,8 @@ Patches superbird-debian-kiosk v2.0 so that:
   - Top buttons load their site fullscreen in the kiosk tab
   - The back button closes an extra tab if one opened, otherwise steps back one page
   - Web UI screen viewer follows a new "Web Viewer Orientation" setting
-  - Dark theme for the web UI ("Config Page Theme" setting; Original keeps the stock look)
+  - Dark and light themes for the web UI, with a switch at the top right ("Config Page Theme" sets the
+    default; Original keeps the stock look)
   - Home Assistant is optional: skipped without a token, unchanged with one
   - No extra packages (no xdotool); talks to Chromium DevTools with the Python standard library
 
@@ -32,7 +33,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.2.0'
+VERSION = '1.3.0'
 MARKER = f'# carthing-rack-monitor {VERSION}'
 MARKER_PREFIX = '# carthing-rack-monitor '
 STOCK_SUFFIX = '.crm-stock'
@@ -118,12 +119,13 @@ VIEWER_PARAM = '''            {
             {
                 "name": "ui_theme",
                 "label": "Config Page Theme",
-                "tooltip": "Look of this web page. Original is the kiosk's stock grey theme",
+                "tooltip": "Default look of this web page. The switch at the top right changes it for just your browser. Original is the kiosk's stock grey look (no switch)",
                 "default": "dark",
                 "type": "select",
                 "variant": "dropdown",
                 "select_values": {
                     "dark": "Dark",
+                    "light": "Light",
                     "original": "Original"
                 }
             },
@@ -157,7 +159,36 @@ def patch_config_schema(src: str) -> str:
 # page_renderer.py
 # ---------------------------------------------------------------------------------------------
 
-HA_TOGGLE_METHOD = r'''    def crm_add_ha_toggle(self, configform: str) -> str:
+HA_TOGGLE_METHOD = r'''    def crm_theme_default(self) -> str:
+        try:
+            theme = str(self.config.get('ui_theme'))
+        except KeyError:
+            theme = 'dark'
+        return theme if theme in ('dark', 'light', 'original') else 'dark'
+
+    def crm_theme_head(self) -> str:
+        # carthing-rack-monitor: apply this browser's saved theme (or the configured default) before drawing
+        default = self.crm_theme_default()
+        if default == 'original':
+            return ''
+        return ('<script>(function(){var t="' + default + '";'
+                'try{var s=window.localStorage.getItem("crm_theme");if(s==="dark"||s==="light"){t=s;}}catch(e){}'
+                'document.documentElement.setAttribute("data-crm-theme",t);})();</script>')
+
+    def crm_theme_switch(self) -> str:
+        # carthing-rack-monitor: light mode switch at the top right, remembered per browser
+        if self.crm_theme_default() == 'original':
+            return ''
+        return ('<div id="crm_theme_row">'
+                '<label class="crm_switch"><input type="checkbox" id="crm_theme_toggle"><span class="crm_slider"></span></label>'
+                '<label class="crm_text" for="crm_theme_toggle">Light mode</label></div>'
+                '<script>(function(){var box=document.getElementById("crm_theme_toggle");'
+                'box.checked=document.documentElement.getAttribute("data-crm-theme")==="light";'
+                'box.addEventListener("change",function(){var t=box.checked?"light":"dark";'
+                'document.documentElement.setAttribute("data-crm-theme",t);'
+                'try{window.localStorage.setItem("crm_theme",t);}catch(e){}});})();</script>')
+
+    def crm_add_ha_toggle(self, configform: str) -> str:
         """carthing-rack-monitor: switch under the config tabs that hides the Home Assistant tabs.
         Starts on when a Home Assistant token is set; each browser then remembers its own choice."""
         try:
@@ -206,11 +237,27 @@ HA_TOGGLE_METHOD = r'''    def crm_add_ha_toggle(self, configform: str) -> str:
 THEME_CSS = '''
 
 CRM_THEME_CSS = \"\"\"
-/* carthing-rack-monitor dark theme */
+/* carthing-rack-monitor themes: dark (default) and light */
 :root {
   --crm-bg: #0e1319; --crm-panel: #161d26; --crm-panel2: #1d2631; --crm-border: #2b3746;
   --crm-text: #e3e9ef; --crm-muted: #8d9aa8; --crm-accent: #3fb68b; --crm-accent-dark: #0b1a14;
+  color-scheme: dark;
 }
+html[data-crm-theme="light"] {
+  --crm-bg: #f3f5f8; --crm-panel: #e6eaf0; --crm-panel2: #ffffff; --crm-border: #cfd6df;
+  --crm-text: #1d2430; --crm-muted: #5b6676; --crm-accent: #1f8a63; --crm-accent-dark: #ffffff;
+  color-scheme: light;
+}
+#crm_theme_row { position: absolute; top: 16px; right: 18px; display: flex; align-items: center; gap: 8px;
+  font-size: 13px; color: var(--crm-muted); z-index: 5; }
+#crm_theme_row .crm_switch { position: relative; display: inline-block; width: 42px; height: 22px; }
+#crm_theme_row .crm_switch input { opacity: 0; width: 0; height: 0; }
+#crm_theme_row .crm_slider { position: absolute; cursor: pointer; inset: 0; background: var(--crm-border); border-radius: 22px; transition: .2s; }
+#crm_theme_row .crm_slider:before { content: ""; position: absolute; height: 16px; width: 16px; left: 3px; top: 3px;
+  background: #fff; border-radius: 50%; transition: .2s; }
+#crm_theme_row input:checked + .crm_slider { background: var(--crm-accent); }
+#crm_theme_row input:checked + .crm_slider:before { transform: translateX(20px); }
+#crm_theme_row label.crm_text { cursor: pointer; }
 body { background: var(--crm-bg); color: var(--crm-text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
 h1, h2, h3 { color: var(--crm-text); font-weight: 600; }
 h1#device_name { font-size: 20px; margin: 14px 0 0 14px; }
@@ -248,7 +295,7 @@ input[type="submit"].config_editor_input_field { background: var(--crm-accent); 
 input[type="submit"].config_editor_input_field:hover { filter: brightness(1.1); }
 #vnc_client_screen { border: 1px solid var(--crm-border); border-radius: 8px; background: #000; overflow: hidden; }
 #config_status_label, #version_label { color: var(--crm-muted); font-size: 13px; }
-.log_content { background: #090d12; border: 1px solid var(--crm-border); border-radius: 8px; padding: 10px 12px; box-sizing: border-box; }
+.log_content { background: #0b1016; border: 1px solid var(--crm-border); border-radius: 8px; padding: 10px 12px; box-sizing: border-box; }
 #page_overlay { background: #090d12; }
 #crm_ha_row label { color: var(--crm-text); font-size: 14px; }
 \"\"\"
@@ -295,6 +342,19 @@ def patch_page_renderer(src: str) -> str:
             css_content += CRM_THEME_CSS
         return web.Response(text=css_content, status=200, content_type='text/css')
 """, 'renderer theme switch')
+    # theme switch: set the theme before the page draws, switch at the top right of every page
+    src = sub(src, """                with tag('link', rel='stylesheet', href='/style.css', type='text/css'):
+                    pass
+""", """                with tag('link', rel='stylesheet', href='/style.css', type='text/css'):
+                    pass
+                doc.asis(self.crm_theme_head())
+""", 'renderer theme head')
+    src = sub(src, """                with tag('h1', id="device_name"):
+                    text('Device:')
+""", """                with tag('h1', id="device_name"):
+                    text('Device:')
+                doc.asis(self.crm_theme_switch())
+""", 'renderer theme switch row')
     # switch under the config tabs that hides/shows the Home Assistant tabs
     src = sub(src, """        configform = self.config.renderer.render_form()
 """, """        configform = self.config.renderer.render_form()
