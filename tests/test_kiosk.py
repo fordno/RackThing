@@ -62,7 +62,8 @@ js2 = json.loads(configmod.Config.config_urlquery_to_json(urlencode(f2))); asser
 print('page renderer OK (viewer, titles, HA toggle, DevTools link)')
 
 # --- fake Chromium DevTools (HTTP + websocket on one port)
-state = {'tabs': [{'id': 'K', 'type': 'page', 'url': 'http://home.lan/'}], 'calls': []}
+import time as _time_mod
+state = {'tabs': [{'id': 'K', 'type': 'page', 'url': 'http://home.lan/'}], 'calls': [], 'painted': []}
 srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); srv.bind(('127.0.0.1', 0)); srv.listen(8)
 PORT = srv.getsockname()[1]
 def handle(c):
@@ -83,8 +84,11 @@ def handle(c):
         if msg['method'] == 'Page.navigate':
             for t in state['tabs']:
                 if t['id'] == tab: t['url'] = msg['params']['url']
-        out = json.dumps({'id': 1, 'result': {}}).encode()
-        c.sendall(bytes([0x81, len(out)]) + out); c.close(); return
+        if msg['method'] == 'Runtime.evaluate' and msg['params'].get('awaitPromise'):
+            _time_mod.sleep(state.get('paint_delay', 0))   # a slow screen: the frame takes a while to paint
+            state['painted'].append(msg['params']['expression'])
+        out = json.dumps({'id': 1, 'result': {'result': {'type': 'string', 'value': 'shown'}}}).encode()
+        c.sendall(bytes([0x81, 0x7e]) + struct.pack('>H', len(out)) + out if len(out) > 125 else bytes([0x81, len(out)]) + out); c.close(); return
     body = b''
     if path == '/json':
         body = json.dumps([dict(t, webSocketDebuggerUrl=f'ws://127.0.0.1:{PORT}/devtools/page/{t["id"]}') for t in state['tabs']]).encode()
@@ -185,7 +189,21 @@ assert b.wheel_entry('http://w1.lan/') == {'name': 'W <b>One</b>', 'icon': 'http
 assert b.wheel_entry('http://two.lan/') == {'name': 'two.lan', 'icon': ''}, b.wheel_entry('http://two.lan/')
 assert json.load(open(b.site_info_path()))['http://w1.lan/']['title'] == 'W <b>One</b>'
 b2w = mod_buttons.Buttons(cfg, log); assert b2w.wheel_entry('http://w1.lan/')['name'] == 'W <b>One</b>', 'names survive a restart'
-print('knob site wheel OK')
+# slow screen: a fast spin must not queue frames that keep playing after the knob stops
+import re as _re
+state['paint_delay'] = 0.15; state['painted'].clear(); b.handle_button('ESC'); settle(); state['painted'].clear()
+t0 = _tk.monotonic()
+for _ in range(30):
+    b.handle_button('RIGHT'); _tk.sleep(0.01)
+spin_time = _tk.monotonic() - t0
+_tk.sleep(0.6)                                   # knob stopped: at most the frame in progress + the final one
+painted_at_stop = len(state['painted'])
+_tk.sleep(0.6); assert len(state['painted']) == painted_at_stop, 'nothing keeps drawing after the knob stops'
+assert painted_at_stop <= spin_time / 0.15 + 3, (painted_at_stop, spin_time)
+last_sel = int(_re.search(r'"sel": (\d+)', state['painted'][-1]).group(1))
+assert last_sel == b.crm_wheel_index, ('the last frame drawn shows where the knob actually stopped', last_sel, b.crm_wheel_index)
+state['paint_delay'] = 0; b.handle_button('ESC'); settle()
+print('knob site wheel OK (incl. slow screen: frames never pile up)')
 b.open_site('http://five.lan/'); settle()
 assert b.kiosk_id == 'K'
 # kiosk tab tracked by id even when a newer tab shows the same site

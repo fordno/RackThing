@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""carthing-rack-monitor installer (v1.8.0)
+"""carthing-rack-monitor installer (v1.8.1)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -46,7 +46,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.8.0'
+VERSION = '1.8.1'
 MARKER = f'# carthing-rack-monitor {VERSION}'
 MARKER_PREFIX = '# carthing-rack-monitor '
 STOCK_SUFFIX = '.crm-stock'
@@ -596,8 +596,9 @@ BUTTON_METHODS = r'''
                 return tab
         return tabs[-1]
 
-    def cdp(self, tab: dict, method: str, params: dict):
-        """Send one Chrome DevTools Protocol command over a bare websocket (standard library only)"""
+    def cdp(self, tab: dict, method: str, params: dict, wait: float = 0):
+        """Send one Chrome DevTools Protocol command over a bare websocket (standard library only).
+        wait: seconds to wait for Chromium to finish the command (0 = send and move on)"""
         ws_url = tab.get('webSocketDebuggerUrl') or f"ws://127.0.0.1:{self.devtools_port()}/devtools/page/{tab['id']}"
         hostport, path = ws_url[len('ws://'):].split('/', 1)
         host, port = hostport.rsplit(':', 1)
@@ -627,13 +628,52 @@ BUTTON_METHODS = r'''
                 header.append(0x80 | 127)
                 header += struct.pack('>Q', len(payload))
             sock.sendall(bytes(header) + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+            if wait > 0:
+                return self.cdp_reply(sock, resp.split(b'\r\n\r\n', 1)[1], wait)
             sock.settimeout(1)  # the command is sent; don't hold up the buttons waiting for the reply
             try:
                 sock.recv(4096)
             except socket.timeout:
                 pass
+            return None
         finally:
             sock.close()
+
+    @staticmethod
+    def cdp_reply(sock, buf: bytes, wait: float):
+        """Read websocket frames until the reply to command id 1 arrives, or give up after wait seconds"""
+        deadline = time.monotonic() + wait
+
+        def need(n: int) -> bytes:
+            nonlocal buf
+            while len(buf) < n:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise socket.timeout('no reply from DevTools')
+                sock.settimeout(left)
+                chunk = sock.recv(65536)
+                if not chunk:
+                    raise ConnectionError('DevTools closed the connection')
+                buf += chunk
+            out, buf = buf[:n], buf[n:]
+            return out
+
+        while True:
+            b1, b2 = need(2)
+            length = b2 & 0x7f
+            if length == 126:
+                length = struct.unpack('>H', need(2))[0]
+            elif length == 127:
+                length = struct.unpack('>Q', need(8))[0]
+            data = need(length)
+            if b1 & 0x0f != 1:
+                continue  # not a text frame
+            try:
+                message = json.loads(data)
+            except ValueError:
+                continue
+            if message.get('id') == 1:
+                return message
 
     def open_site(self, url: str):
         """Load url in the kiosk tab (stays fullscreen), then close any other tabs"""
@@ -766,10 +806,15 @@ BUTTON_METHODS = r'''
             state = job[1]
             try:
                 tabs = self.page_tabs()
-                targets = tabs[:1] if state is not None else tabs  # hide on every tab, draw on the front one
                 expression = WHEEL_JS.replace('__STATE__', json.dumps(state))
-                for tab in targets:
-                    self.cdp(tab, 'Runtime.evaluate', {'expression': expression})
+                if state is not None:
+                    # wait until the screen has actually painted this frame before taking the next one, so a
+                    # fast spin can't queue up frames that play out after the knob has stopped
+                    self.cdp(tabs[0], 'Runtime.evaluate', {'expression': WHEEL_FRAME.replace('__DRAW__', expression),
+                                                           'awaitPromise': True}, wait=2)
+                else:
+                    for tab in tabs:  # hide on every tab
+                        self.cdp(tab, 'Runtime.evaluate', {'expression': expression})
             except Exception as ex:
                 self.log.debug(f'Wheel drawing skipped: {ex}')
 
@@ -1092,7 +1137,9 @@ def patch_mod_buttons(src: str) -> str:
               'import time\nimport struct\nimport platform\nimport json\nimport os\nimport socket\nimport base64\n'
               'import subprocess\nimport threading\nimport urllib.request\nimport urllib.error\nimport urllib.parse\n', 'buttons imports')
     src = sub(src, "EVENT_SIZE = struct.calcsize(EVENT_FORMAT)\n",
-              "EVENT_SIZE = struct.calcsize(EVENT_FORMAT)\n\n# carthing-rack-monitor: draws the knob site wheel over the current page\nWHEEL_JS = r'''" + WHEEL_JS + "'''\n",
+              "EVENT_SIZE = struct.calcsize(EVENT_FORMAT)\n\n# carthing-rack-monitor: draws the knob site wheel over the current page\nWHEEL_JS = r'''" + WHEEL_JS + "'''\n"
+              "# resolves once the frame has been painted (two animation frames later)\n"
+              "WHEEL_FRAME = 'new Promise(function (done) { var out = __DRAW__; requestAnimationFrame(function () { requestAnimationFrame(function () { done(out); }); }); })'\n",
               'buttons wheel script')
     src = sub(src, """        self.light_buffer: BufferedLight = None  # pyright: ignore[reportAttributeAccessIssue]
 

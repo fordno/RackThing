@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.1 (2026-12-26)
+- Fix: on a fast knob spin the wheel kept turning on screen after the knob stopped. Frames were sent faster
+  than the Car Thing could paint them and queued up in Chromium. Each frame now waits until the screen has
+  painted the last one and always jumps to the knob's newest position, so drawing runs at the screen's own
+  speed and stops when the knob stops (no clicks are dropped)
+
 ## 1.8.0 (2026-12-26)
 - **Knob site wheel** replaces Cycle sites: turning the knob shows a wheel of up to 8 sites over the page
   (Buttons 1-4 plus new **Wheel-only site 1-4** fields), pressing the knob opens the highlighted site, Back
