@@ -21,7 +21,8 @@ RackThing's installer adds these to the [superbird-debian-kiosk](https://github.
   Home Assistant stay usable on the Car Thing's 490 MB
 - **Buttons stay out of the page:** they no longer type digits into text boxes or click links
 - **Ethernet or Wi-Fi:** fixes the host Pi's port forwards, which only worked over Wi-Fi
-- **Status board:** up to 12 hosts or services (ping, port or web page), shown as big green and red tiles
+- **Status board:** up to 12 hosts or services (ping, port or web page), shown as big green and red tiles.
+  Tap a web service's tile to open it
 - **Alert banner:** when something goes down, a red banner over whatever's on screen. It wakes the
   screen at night, and the back button dismisses it
 - **Display health:** a warning if the Car Thing runs low on memory, and an automatic reload if the
@@ -141,7 +142,8 @@ If port 2022 refuses the connection (Pi on Ethernet and step 1 not run yet), hop
 
 </details>
 
-**Updating RackThing:** run the same commands again with the new installer.
+**Updating RackThing:** run the same commands again with the new installer. The config page tells you
+when there's a new release (**Home & Browser → Check for RackThing updates** turns that off).
 
 **Other options:** `--check` shows what it would do without changing anything, and `--uninstall`
 undoes it. All options: [installer/README.md](installer/README.md#options).

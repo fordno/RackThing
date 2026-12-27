@@ -109,6 +109,7 @@ mc = types.ModuleType('mod_chromium'); mc.Chromium = type('Chromium', (), {'crdp
 import mod_buttons
 cfg.set('url', 'http://home.lan/'); cfg.set('ha_token', '')
 cfg.set('home_page', 'url')  # the tests below were written for the Browser URL as home; the status board default is tested at the end
+cfg.set('update_check', False)  # no calls to GitHub from the tests; tested against a local server at the end
 cfg.set('health_warnings', False)  # the 5 s page probe would add calls to the counts below; tested on its own at the end
 b = mod_buttons.Buttons(cfg, log)
 assert b.current_home == 'http://home.lan/'
@@ -501,3 +502,44 @@ ws_src = open(os.path.join(SCRIPTS, 'mod_webserver.py')).read()
 assert "if 'url' in changed_params or 'home_page' in changed_params:" in ws_src and 'chromium_navigate(self.buttons.home_site())' in ws_src
 cfg.set('home_page', 'status')
 print('status board as the home page OK (default, Button 5, idle return target, off the wheel, retry at boot, Chromium start, saving)')
+
+# ---------------- v1.14: tap a tile to open it, flag unusable check boxes, update notice ----------------
+cp = Bt.check_problem
+assert cp('') is None and cp('mini-01 = 10.0.0.21') is None and cp('Web = https://x.lan') is None
+assert cp('NAS =') == 'nothing after ='
+assert cp('API = host:99999') == 'the port must be a number from 1 to 65535' and cp('API = host:ssh') == 'the port must be a number from 1 to 65535'
+assert cp('NAS = nas lan') == 'no spaces in the address'
+assert cp('x = a;b').startswith('use an IP address')
+for n in range(1, 13): cfg.set(f'status_check_{n}', '')
+cfg.set('status_check_1', 'ok = up.lan'); cfg.set('status_check_4', 'API = host:99999'); cfg.set('status_check_7', 'Router =')
+snap = b.status_snapshot()
+assert snap['invalid'] == [{'n': 4, 'text': 'API = host:99999', 'reason': 'the port must be a number from 1 to 65535'},
+                           {'n': 7, 'text': 'Router =', 'reason': 'nothing after ='}], snap['invalid']
+assert snap['total'] == 1, 'skipped checks are not tiles'
+print('check problems OK')
+
+# update notice: only a newer release counts; off means no notice
+assert snap['version'] == mod_buttons.RACKTHING_VERSION and snap['repo'] == 'fordno/RackThing' and snap['latest'] is None
+assert Bt.version_tuple('v1.14.0') == (1, 14, 0) and Bt.version_tuple('1.2.3-beta') == (1, 2, 3) and Bt.version_tuple('nightly') is None
+rel = {'tag': 'v9.9.9'}
+class R(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = json.dumps({'tag_name': rel['tag']}).encode()
+        self.send_response(200); self.send_header('Content-Type', 'application/json'); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+rs = http.server.ThreadingHTTPServer(('127.0.0.1', 0), R); threading.Thread(target=rs.serve_forever, daemon=True).start()
+b.crm_release_url = f'http://127.0.0.1:{rs.server_address[1]}/releases/latest'
+cfg.set('update_check', True)
+b.update_check(); assert b.crm_latest == '9.9.9' and b.status_snapshot()['latest'] == '9.9.9'
+rel['tag'] = 'v' + mod_buttons.RACKTHING_VERSION; b.update_check(); assert b.crm_latest is None, 'same version: no notice'
+rel['tag'] = 'v1.0.0'; b.update_check(); assert b.crm_latest is None, 'older: no notice'
+rel['tag'] = 'v9.9.9'; b.update_check(); cfg.set('update_check', False); assert b.status_snapshot()['latest'] is None, 'turned off: hidden'
+cfg.set('update_check', False)
+print('update notice OK')
+
+# the status page makes web checks into links; the config page shows problems and the update notice
+page = mod_webserver.WebServer.get_web_status(ws, None).text
+assert r"var web = k.kind === 'http' && /^https?:\/\//i.test(k.target || '');" in page and "document.createElement(web ? 'a' : 'div')" in page
+html = pr.get_web_home(None).text
+assert 'is skipped (' in html and 'How to update' in html and '"https://github.com/"+d.repo+"#install"' in html
+print('tap to open + config page notices OK')

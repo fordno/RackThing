@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.14.0 (2026-12-27)
+- **Tap a tile to open it**: on the status board, a web check's tile (marked ›) opens that site. Button 5 comes back
+- **Check boxes that can't be used are flagged**: under the config page's tabs, each skipped Status Board check is
+  listed with the reason (nothing after =, a bad port, spaces, or not an address)
+- **Update notice**: twice a day the Car Thing asks GitHub for the newest RackThing release, and the config page
+  says when there's a newer one, with a link to the install steps. **Home & Browser → Check for RackThing updates**
+  turns it off. The config page also shows the installed version
+
 ## 1.13.1 (2026-12-27)
 - The config page's **Browser** tab is now **Home & Browser**, and the **Home page** choice moved there, right above
   the URL box it can use (now **Home page URL**). The choices are **Status board** and **Custom URL (below)**

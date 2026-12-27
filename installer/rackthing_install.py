@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""RackThing installer (v1.13.1)
+"""RackThing installer (v1.14.0)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -51,8 +51,9 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.13.1'
+VERSION = '1.14.0'
 MARKER = f'# rackthing {VERSION}'
+REPO = 'fordno/RackThing'  # for the update notice on the config page
 MARKER_PREFIXES = ('# rackthing ', '# carthing-rack-monitor ')  # the project's name before 1.11
 STOCK_SUFFIX = '.crm-stock'
 
@@ -450,6 +451,13 @@ def patch_config_schema(src: str) -> str:
                 "default": False,
                 "type": "bool"
             },
+            {
+                "name": "update_check",
+                "label": "Check for RackThing updates",
+                "tooltip": "Twice a day the Car Thing asks GitHub for the newest RackThing release, and the config page says when there is one. Nothing about your setup is sent",
+                "default": True,
+                "type": "bool"
+            },
 ''', 'schema devtools link')
     # Kiosk Sites tab right after Browser (the Home Assistant tabs are already last)
     src = sub(src, '''    {
@@ -520,13 +528,18 @@ HA_TOGGLE_METHOD = r'''    def crm_theme_default(self) -> str:
             '<label for="crm_ha_toggle" style="cursor:pointer;">Show Home Assistant settings</label>'
             '</div>'
             '<div id="crm_display_health" style="font-size:13px;color:var(--crm-muted,#888);margin:-4px 0 12px 0;"></div>'
-            '<script>(function(){var el=document.getElementById("crm_display_health");'
+            '<script>(function(){var el=document.getElementById("crm_display_health");var warn="#d18f1f";'
+            'function add(text,color){var s=document.createElement("div");s.textContent=text;if(color){s.style.color=color;}el.appendChild(s);return s;}'
+            'function link(parent,href,text,blank){var a=document.createElement("a");a.href=href;a.textContent=text;'
+            'if(blank){a.target="_blank";a.rel="noopener";}a.style.color="var(--crm-accent,#3fb68b)";parent.appendChild(a);}'
             'function load(){fetch("/status.json",{cache:"no-store"}).then(function(r){return r.json();}).then(function(d){'
-            'var parts=[];if(d.total){parts.push("Status board: "+d.up+" of "+d.total+" up");}'
+            'el.textContent="";var parts=[];if(d.total){parts.push("Status board: "+d.up+" of "+d.total+" up");}'
             'parts.push(d.health&&d.health.length?("Display: "+d.health.join(", ")):"Display: OK");'
-            'el.textContent=parts.join("  |  ")+"  ";'
-            'var a=document.createElement("a");a.href="/status";a.target="_blank";a.textContent="Open status board";'
-            'a.style.color="var(--crm-accent,#3fb68b)";el.appendChild(a);}).catch(function(){});}'
+            'if(d.version){parts.push("RackThing "+d.version);}'
+            'link(add(parts.join("  |  ")+"  "),"/status","Open status board",true);'
+            'if(d.latest&&d.repo){link(add("Update available: RackThing "+d.latest+"  ",warn),"https://github.com/"+d.repo+"#install","How to update",true);}'
+            '(d.invalid||[]).forEach(function(b){add("Status Board, Check "+b.n+" is skipped ("+b.reason+"): "+b.text,warn);});'
+            '}).catch(function(){});}'
             'load();setInterval(load,10000);})();</script>'
             '<script>(function(){function init(){'
             'var hp=document.querySelector(\'select[name="home_page"]\'),hu=document.querySelector(\'input[name="url"]\');'
@@ -1256,6 +1269,62 @@ BUTTON_METHODS = r'''
             return None  # only hostnames and IP addresses, so nothing odd reaches ping
         return {'name': name, 'kind': 'port' if port else 'ping', 'target': target, 'host': host, 'port': port}
 
+    @staticmethod
+    def check_problem(text):
+        """Why a check box can't be used, in plain words (None if it's fine or empty)"""
+        text = str(text or '').strip()
+        if not text or Buttons.parse_check(text) is not None:
+            return None
+        name, sep, target = text.partition('=')
+        target = target.strip() if sep else text
+        if not target:
+            return 'nothing after ='
+        if ' ' in target:
+            return 'no spaces in the address'
+        port = target.rsplit(':', 1)[1] if target.count(':') == 1 or ']:' in target else None
+        if port is not None and not (port.isdigit() and 0 < int(port) < 65536):
+            return 'the port must be a number from 1 to 65535'
+        return 'use an IP address, a hostname, host:port, or an http:// or https:// address'
+
+    def check_problems(self) -> list:
+        out = []
+        for n in range(1, self.STATUS_MAX + 1):
+            text = str(self.cfg(f'status_check_{n}', '') or '').strip()
+            reason = self.check_problem(text)
+            if reason:
+                out.append({'n': n, 'text': text[:80], 'reason': reason})
+        return out
+
+    @staticmethod
+    def version_tuple(value):
+        match = re.match(r'v?(\d+)\.(\d+)\.(\d+)', str(value or '').strip())
+        return tuple(int(x) for x in match.groups()) if match else None
+
+    def update_check(self):
+        """Ask GitHub for the newest release; remember it only if it's newer than this one"""
+        req = urllib.request.Request(self.crm_release_url, headers={'User-Agent': 'RackThing', 'Accept': 'application/vnd.github+json'})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            tag = str(json.load(resp).get('tag_name', ''))
+        latest, mine = self.version_tuple(tag), self.version_tuple(RACKTHING_VERSION)
+        newer = tag.strip().lstrip('v') if latest and mine and latest > mine else None
+        if newer and newer != self.crm_latest:
+            self.log.info(f'RackThing {newer} is available (this is {RACKTHING_VERSION})')
+        self.crm_latest = newer
+
+    def update_worker(self):
+        stop = self.crm_stop
+        if stop is None or stop.wait(60):  # let the kiosk settle after starting
+            return
+        while not stop.is_set():
+            if self.cfg('update_check', True):
+                try:
+                    self.update_check()
+                except Exception as ex:
+                    self.log.debug(f'Update check skipped: {ex}')
+            else:
+                self.crm_latest = None
+            stop.wait(12 * 3600)
+
     def status_checks(self) -> list:
         checks = []
         for n in range(1, self.STATUS_MAX + 1):
@@ -1378,7 +1447,9 @@ BUTTON_METHODS = r'''
         rank = {'down': 0, 'pending': 1, 'up': 2}
         out.sort(key=lambda c: (rank[c['state']], c['order']))
         return {'checks': out, 'up': sum(1 for c in out if c['state'] == 'up'), 'total': len(out),
-                'health': list(self.crm_health)}
+                'health': list(self.crm_health), 'invalid': self.check_problems(),
+                'version': RACKTHING_VERSION, 'latest': self.crm_latest if self.cfg('update_check', True) else None,
+                'repo': RACKTHING_REPO}
 
     def alert_after(self) -> int:
         try:
@@ -1649,7 +1720,8 @@ def patch_mod_buttons(src: str) -> str:
               "EVENT_SIZE = struct.calcsize(EVENT_FORMAT)\n\n# rackthing: draws the knob site wheel over the current page\nWHEEL_JS = r'''" + WHEEL_JS + "'''\n"
               "# resolves once the frame has been painted (two animation frames later)\n"
               "WHEEL_FRAME = 'new Promise(function (done) { var out = __DRAW__; requestAnimationFrame(function () { requestAnimationFrame(function () { done(out); }); }); })'\n"
-              "# rackthing: alert banner and display health note over the current page\nMONITOR_JS = r\'\'\'" + MONITOR_JS + "\'\'\'\n",
+              "# rackthing: alert banner and display health note over the current page\nMONITOR_JS = r\'\'\'" + MONITOR_JS + "\'\'\'\n"
+              f"RACKTHING_VERSION = '{VERSION}'\nRACKTHING_REPO = '{REPO}'\n",
               'buttons wheel script')
     src = sub(src, """        self.light_buffer: BufferedLight = None  # pyright: ignore[reportAttributeAccessIssue]
 
@@ -1682,6 +1754,8 @@ def patch_mod_buttons(src: str) -> str:
         self.crm_mem_warn = None
         self.crm_page_bad = 0
         self.crm_reloaded_until = 0.0
+        self.crm_latest = None  # newer RackThing release, if there is one
+        self.crm_release_url = f'https://api.github.com/repos/{RACKTHING_REPO}/releases/latest'
 
     def start(self):""", 'buttons init')
     src = sub(src, """            self.listener.start()
@@ -1693,6 +1767,7 @@ def patch_mod_buttons(src: str) -> str:
             Thread(target=self.wheel_worker, name='crm-wheel', daemon=True).start()
             Thread(target=self.status_worker, name='crm-status', daemon=True).start()
             Thread(target=self.health_worker, name='crm-health', daemon=True).start()
+            Thread(target=self.update_worker, name='crm-update', daemon=True).start()
 """, 'buttons timer start')
     src = sub(src, """        self.log.info('Stopping Buttons service')
 """, """        self.log.info('Stopping Buttons service')
@@ -1881,6 +1956,9 @@ h1{font-size:22px;font-weight:600;margin:0}
 .down .detail{color:#f09595}
 .pending .detail{color:#8d9aa8}
 .empty{color:#8d9aa8;font-size:18px;margin:auto;text-align:center;max-width:32em}
+a.tile{text-decoration:none;color:inherit;-webkit-tap-highlight-color:transparent}
+a.tile .name::after{content:" \203A";color:#8d9aa8;font-weight:400}
+a.tile:active{filter:brightness(1.35)}
 </style></head><body>
 <header><div style="display:flex;align-items:center;gap:10px"><h1>Rack status</h1><span id="pill" class="pill"></span></div><span id="meta" class="meta"></span></header>
 <div id="health" class="health"></div>
@@ -1906,7 +1984,9 @@ h1{font-size:22px;font-weight:600;margin:0}
       pill.style.display = '';
     }
     d.checks.forEach(function (k) {
-      var t = document.createElement('div'); t.className = 'tile ' + k.state;
+      var web = k.kind === 'http' && /^https?:\/\//i.test(k.target || '');
+      var t = document.createElement(web ? 'a' : 'div'); t.className = 'tile ' + k.state;
+      if (web) { t.href = k.target; t.title = 'Open ' + k.target; }  // tap a web check to open it
       var a = document.createElement('div'); a.className = 'name'; a.textContent = k.name;
       var b = document.createElement('div'); b.className = 'detail';
       b.textContent = k.state === 'down' ? (k.detail + ' \u00b7 down ' + dur(k.for_s)) : k.detail;
