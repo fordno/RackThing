@@ -670,7 +670,7 @@ input.time { width: 80px; text-align: center; }
 .dv.key::after { content: ""; width: 100%; height: 36%; border-radius: 3px; background: #4a5562; }
 .dv.key:hover::after, .dv.key:focus-visible::after { background: var(--accent); }
 .dv.k1 { left: 11.136%; } .dv.k2 { left: 28.182%; } .dv.k3 { left: 45.227%; } .dv.k4 { left: 62.273%; }
-.dv.k5 { left: 75%; width: 5%; }
+.dv.k5 { left: 79.318%; width: 6.136%; }
 .dv.knob { left: 75.909%; top: 20.4%; width: 22.727%; height: 40%; border-radius: 50%;
   background: radial-gradient(circle at 40% 35%, #3a434e, #1b2128); border: 2px solid #55606c; box-shadow: 0 0 0 4px rgba(15, 22, 32, .55); }
 .dv.back { left: 82.841%; top: 71.2%; width: 8.864%; height: 15.6%; border-radius: 50%; background: #1f252c; border: 2px solid #55606c; }
@@ -1419,7 +1419,7 @@ PAGE_METHODS = r'''    # #### RackThing config page
     @staticmethod
     def crm_glyph(number: str) -> str:
         on, off = 'var(--accent)', '#4a5562'
-        keys = [(6, 5), (13.5, 5), (21, 5), (28.5, 5), (35, 4)]
+        keys = [(6, 5), (13.5, 5), (21, 5), (28.5, 5), (36, 4.4)]
         bars = ''.join(f'<rect x="{x}" y="3" width="{w}" height="3" rx="1" fill="{on if str(i + 1) == number else off}"/>' for i, (x, w) in enumerate(keys))
         return ('<svg class="glyph" width="52" height="30" viewBox="0 0 52 30" aria-hidden="true">'
                 '<rect x="2" y="7" width="40" height="21" rx="3" fill="#2a323c" stroke="#47515d"/>'
