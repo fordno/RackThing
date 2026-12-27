@@ -101,6 +101,20 @@ Reserve the host's IP address on your router.
 - Mount the Zero on the HAT's included standoffs, so the pogo pins press against the Zero's underside.
 - Check that `lsusb` shows a hub (`1a40:0101`) and a Realtek `0bda:8152`, and that `ip -br link`
   shows `eth0`.
+- **Fix the port forwards.** The kiosk's host setup writes every forward (web UI on 80, Car Thing SSH
+  on 2022, VNC, DevTools) with `-i wlan0`, so they only work over Wi-Fi. On Ethernet the web UI and
+  port 2022 refuse connections while the Maintenance Center (`:9090`, on the Pi itself) still works.
+  Change the rules to accept anything that isn't the Car Thing's own USB link:
+
+```bash
+sudo cp /etc/iptables/rules.v4 /etc/iptables/rules.v4.bak
+sudo sed -i 's/-i wlan0/! -i usb0/' /etc/iptables/rules.v4
+sudo sh -c 'iptables-restore < /etc/iptables/rules.v4'
+sudo iptables -t nat -S PREROUTING     # every rule should show "! -i usb0"
+```
+
+  `/etc/iptables/rules.v4` loads at boot, so this sticks. Running `prep_host.sh` again writes the
+  `wlan0` rules back, so repeat it after that.
 - Once Ethernet works, move your IP reservation to the HAT's MAC address and turn off Wi-Fi and
   Bluetooth:
 

@@ -48,5 +48,6 @@ ssh superbird@fe80::<pi-address>%usb0
 | `apt` 404s from `security.debian.org` | See [host setup step 4](host-setup.md#4-fix-apt-bullseye-is-out-of-support) |
 | Wi-Fi never connects | rfkill soft block. See [host setup step 3](host-setup.md#3-if-wi-fi-never-connects) |
 | HAT on, but no `eth0` and the Car Thing link is gone too | Something is in the Pi's micro USB data port (unplug it), or the pogo pins aren't contacting (screws snug, boards aligned). Reboot after fixing |
+| On Ethernet: web UI (`http://<host-ip>/`) and `ssh -p 2022` refused, but `:9090` works | The forwards only match `wlan0`. See [host setup step 7](host-setup.md#7-wired-ethernet-with-the-waveshare-hat) |
 | `eth0` shows `NO-CARRIER` | Cable or switch port. Check the link lights and that the switch is powered and uplinked |
 | The Pi shows up twice on the network | Wi-Fi and Ethernet both got addresses. Move the IP reservation to the HAT's MAC and turn off Wi-Fi |
