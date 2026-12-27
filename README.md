@@ -42,12 +42,16 @@ The print files (STEP, STL and a Bambu print profile) are on:
 
 - Spotify Car Thing
 - Raspberry Pi Zero 2 W
-- Waveshare ETH/USB HUB HAT (B), with its included standoffs
+- Optional: Waveshare ETH/USB HUB HAT (B) for wired Ethernet. It comes with its own standoffs and
+  screws. Without it, the Pi runs on Wi-Fi.
 - 12x 10 x 2.6 mm N52 disc magnets (6 pockets, 2 stacked)
-- 4x M2.5 heat-set inserts (M2.5 x 4 mm long x 3.5 mm OD) + M2.5 screws
-- USB-A to USB-C data cable (HAT to Car Thing)
+- 4x M2.5 heat-set inserts (M2.5 x 4 mm long x 3.5 mm OD), needed either way
+- Without the HAT: 2 to 4 M2.5 x 6 mm screws to mount the Pi on the posts
+- USB data cable for the Car Thing: USB-A to USB-C with the HAT, or micro USB to USB-C without it
+  (into the Pi's USB port, not PWR IN)
 - 5V 2.5A micro USB power supply for the Pi
 - 10" rack (designed and tested in a DeskPi RackMate T1 Plus)
+- Tools: a soldering iron for the inserts, ideally with an M2.5 heat-set tip (about 230 °C in PLA+)
 
 ## The faceplate
 
