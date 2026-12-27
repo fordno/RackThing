@@ -548,9 +548,9 @@ button, input, select { font: inherit; }
 h1.title { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
 
 /* tabs */
-.tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 11px;
-  width: fit-content; max-width: 100%; }
-.tabs button { border: none; background: transparent; color: var(--soft); padding: 8px 14px; border-radius: 8px; cursor: pointer; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 11px; width: 100%; }
+.tabs button { flex: 1 1 auto; border: none; background: transparent; color: var(--soft); padding: 8px 14px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .tabs button:hover { color: var(--text); background: var(--raise); }
 .tabs button[aria-selected="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .tabs .off { font-size: 11px; margin-left: 4px; opacity: .85; }
@@ -723,6 +723,7 @@ input.time { width: 80px; text-align: center; }
   .crow .dot { grid-area: dot; } .crow .cname { grid-area: name; } .crow .caddr { grid-area: addr; } .crow .ckind { grid-area: kind; }
   .crow .cres { grid-area: res; } .crow .cdel { grid-area: del; } .crow .cprob { grid-area: prob; }
   .grid2 { grid-template-columns: minmax(0, 1fr); }
+  .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .toast { bottom: 110px; }
 }
 '''
@@ -1598,7 +1599,7 @@ PAGE_HANDLERS = r'''    # /
         """Render and return the home page: the Car Thing on the left, settings on the right"""
         nav, panels = self.crm_form()
         body = ('<div class="layout"><aside class="side" aria-label="Car Thing">' + self.crm_device() + '</aside>'
-                '<section class="settings"><h1 class="title">Settings</h1>' + nav +
+                '<section class="settings"><h1 class="sr">Settings</h1>' + nav +
                 '<form id="crm_form" action="/setconfig" method="post" autocomplete="off" novalidate>' + panels + '</form>'
                 '<label id="config_status_label">Status: Ready</label></section></div>')
         savebar = ('<div class="savebar" id="crm_savebar" hidden><div class="in"><span class="sdot" aria-hidden="true"></span>'
