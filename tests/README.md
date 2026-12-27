@@ -8,8 +8,9 @@ sh tests/run_tests.sh
 The script downloads superbird-debian-kiosk **v2.0.1** and checks the installer against its real files:
 
 - **`test_kiosk.py`** patches the kiosk, then runs it with the device-only parts replaced by stand-ins:
-  - the config page's tabs, tab order and saving
-  - the screen viewer box, both themes and the Home Assistant switch
+  - the config page: an untouched page posts every setting back unchanged (including values from older
+    versions), its tabs, the Car Thing drawing or portrait screen, escaping, the page frame, logs and the
+    page script's pieces
   - the buttons, against a fake Chromium DevTools (HTTP and websocket): site switching, URLs left in the
     old Home Assistant boxes, closing extra tabs, page back, nothing breaking when DevTools is down
   - the knob wheel, including a slow screen (frames never pile up), and Button 5 as Home

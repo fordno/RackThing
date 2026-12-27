@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.15.0 (2026-12-27)
+- **Redesigned config page.** The Car Thing is on the left: a bigger live view of its screen inside a drawing of
+  the device, where clicking Buttons 1-5, the knob and the back button presses them. Device actions and logs sit
+  below it. Settings are on the right in six tabs (Home & Browser, Kiosk Sites, Status Board, Screen, VNC, Home
+  Assistant), with help text under each setting instead of in hover tooltips, and it works on a phone
+- **Save bar**: shows how many settings changed and which, with **Discard** and **Save changes**. Saving checks the
+  values first and opens the tab with a problem; leaving with unsaved changes asks first
+- **Status checks** have a **Name** and an **Address** box each, their type and last result, **+ Add check**
+  and a remove button. Unusable entries are marked in amber with the reason (and the fix for `http//`)
+- **Top bar**: the status board count (naming what's down), display health and version, or an update link
+- **Reload page** (new) reloads whatever the Car Thing is showing. **Reboot** and **Clear browser data** ask first
+- One **Home Assistant** tab replaces three and the switch that hid them; it's marked "off" until a token is set
+- The config page theme is **Dark** or **Light**. The stock grey **Original** look is gone, and a Car Thing set to
+  it is switched to Dark on install
+- Brightness shows as a percentage; the knob wheel's order is previewed on Kiosk Sites
+- Fix: saving any setting moved a slider value that wasn't on the slider's steps (Screen Brightness 128 became
+  130). Values are now kept as saved
+- Fix: log lines were put into the logs page as HTML; they're shown as text now
+
 ## 1.14.0 (2026-12-27)
 - **Tap a tile to open it**: on the status board, a web check's tile (marked ›) opens that site. Button 5 comes back
 - **Check boxes that can't be used are flagged**: under the config page's tabs, each skipped Status Board check is

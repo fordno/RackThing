@@ -17,52 +17,54 @@ See the main [README](../README.md#install) for how to copy and run it.
 
 | Where | Change |
 |---|---|
-| Config page, **Browser** tab renamed **Home & Browser** | **Home page** (Status board by default, or Custom URL) right above the URL box, now called **Home page URL** |
-| Config page, new **Kiosk Sites** tab | **Button 1-4** and **Button 5 (recessed m)**: a full URL each. **Button next to knob**: Browser back or Home Assistant scene |
-| Config page, under the tabs | **Show Home Assistant settings** switch: hides the Home Assistant, Knob and Home Assistant Buttons tabs. On by default only if a Home Assistant token is set; each browser remembers its choice |
-| Config page, new **Status Board** tab | **Check 1-12**: `Name = target` each (see [Status board](#status-board)). **Check every (seconds)**, **Alert banner**, **Alert after (failed checks in a row)**, **Alerts wake the screen at night**, **Display health warnings** |
-| Config page, under the tabs | The status board count, the display's health and the RackThing version, with a link to open the status board. Below it: an **Update available** note when GitHub has a newer release (turn off with **Home & Browser → Check for RackThing updates**), and a note for each Status Board check box that can't be used and why |
-| Config page, tab order | Home & Browser, Kiosk Sites, Status Board, VNC Server, Screen, then the Home Assistant tabs. The original **Side Buttons** tab is renamed **Home Assistant Buttons**, and **HomeAssistant** becomes **Home Assistant** |
-| Config page, **Screen** tab | **Web Viewer Orientation**: Auto (follow Screen Rotation), Landscape or Portrait. **Config Page Theme**: Dark (default), Light or Original |
-| Config page look | Dark and light themes, with a **Light mode** switch at the top right of every page (remembered per browser). Tabs size to their names so none wrap onto two lines |
+| Config page | Redrawn by RackThing. On the left, the Car Thing: its live screen inside a drawing of the device (click Buttons 1-5, the knob and the back button to press them, or use Left, Press knob, Right and Back below it), then **Device** actions and **Logs**. On the right, the settings in tabs: **Home & Browser**, **Kiosk Sites**, **Status Board**, **Screen**, **VNC** and **Home Assistant**, with help text under each setting. Settings that only apply in another mode are dimmed (for example the home page address while the status board is home). Works on a phone (one column). Same field names and the same save as the stock page, so settings carry over |
+| Config page, saving | A bar at the bottom shows how many settings changed and which, with **Discard** and **Save changes**. Saving checks the values first and opens the tab with a problem. Leaving the page with unsaved changes asks first |
+| Config page, top bar | The status board count (naming what's down), the display's health and the RackThing version, or an **Update** link when GitHub has a newer release (turn off with **Home & Browser → Check for RackThing updates**). A **Status board** link, and a **Light/Dark** button remembered per browser |
+| Config page, **Device** card | **Reload page** (new: reloads whatever the Car Thing shows), **Restart kiosk**, **Clear browser data** (asks first), **Host maintenance** (the Pi's Cockpit), and **Reboot** (asks first; the stock page rebooted with no question) |
+| Config page, **Kiosk Sites** tab | **Button 1-4** and **Button 5**: a full URL each, next to a small drawing showing which button it is. **Back button**: Browser back or Home Assistant scene. A preview of the knob wheel's order |
+| Config page, **Status Board** tab | Up to 12 checks, each with a **Name** and an **Address** (see [Status board](#status-board)), its type and its last result, with **+ Add check** and a remove button. A check that can't be used is marked in amber with the reason and, for a mistyped `http//`, the fix. Then **Alert banner**, **Alert after**, **Alerts wake the screen at night**, **Display health warnings** and **Check every** |
+| Config page, **Screen** tab | **Live screen shape**: Auto (follows Rotation), Landscape or Portrait. **Default theme**: Dark or Light (the stock grey look is gone; a Car Thing set to it is switched to Dark on install) |
+| Config page, **Home Assistant** tab | One tab for the connection, the knob's light and the button scenes (the stock page had three), marked "off" until a token is set |
+| Config page, sliders | A saved value that isn't on the slider's steps stays as it is. On the stock page, saving any setting quietly moved Screen Brightness 128 to 130 |
+| Logs pages | The new look, with links to every log and back to Settings. Log lines are shown as text: the stock page put them into the page as HTML |
 | Top buttons | Load that button's site in the kiosk tab, fullscreen. A button with no site uses its Home Assistant setting (Home Assistant Buttons tab), as before |
 | Button next to knob | Browser back: closes an extra tab if a link opened one, otherwise goes back one page |
-| Knob | Home Assistant light control if Home Assistant is set up. Otherwise **Knob** on Kiosk Sites: **Site wheel** (default) or Nothing |
+| Knob | Home Assistant light control if Home Assistant is set up. Otherwise **Turning the knob** on Kiosk Sites: **Site wheel** (default) or Nothing |
 | Site wheel | Turn: a wheel of up to 8 sites appears over the page (Buttons 1-4, then **Wheel-only site 1-4**) and the highlight moves. Press: open the highlighted site (or open the wheel if it's closed). Back, a top button, or 5 seconds without input: close it. Labels and icons come from each site's page title and icon, remembered in `/etc/kiosk/crm_sites.json` once the site has been shown |
-| Home page | The status board by default: the kiosk starts on it, Button 5 (Home) opens it, and it's where the kiosk returns when idle. **Home & Browser → Home page → Custom URL** uses the **Home page URL** instead. Whichever it is, it's left off the knob wheel, since Button 5 already goes there |
+| Home page | The status board by default: the kiosk starts on it, Button 5 (Home) opens it, and it's where the kiosk returns when idle. **Home & Browser → Home page → A web address** uses the **Home page address** instead. Whichever it is, it's left off the knob wheel, since Button 5 already goes there |
 | Status board | A page of green and red tiles at `/status` on the kiosk: failures first, each with its result ("ping · 2 ms", "no reply · down 4 min"). It refreshes every 5 seconds. Tap a web check's tile (marked ›) to open that site; Button 5 brings you back. Put `status` in any site box to also show it on a button or the wheel |
 | Alert banner | When a check fails 2 times in a row (adjustable), a red banner shows at the top of whatever page is on screen, naming what's down and for how long. The button next to the knob dismisses it; it comes back if that check recovers and fails again. During the night schedule it brings the screen back to normal brightness until dismissed or fixed |
 | Display health | Every 5 seconds: if the Car Thing has had less than 40 MB of memory free for 15 seconds, a small amber note shows in the bottom corner. If the page hasn't answered for about 20 seconds (hung or crashed), it's reloaded and the note says so for a minute. Also shown on the status board and the config page |
-| Kiosk Sites, **Button 5 (far right)** | **Home** (default): back to the home page. Or **Site**: the Button 5 site |
-| Kiosk Sites, **Return to home page after** | Minutes (0 = off): back to the home page. Counts from the last button press or page change, so it doesn't interrupt someone using the touchscreen |
-| Screen, **Night Schedule** | Off, Dim or Backlight off, between **Night Starts** and **Night Ends** (24-hour HH:MM; can cross midnight). **Night Brightness** for Dim. Any button press brightens the screen for 2 minutes |
+| Kiosk Sites, **Button 5** | **Home page** (default): back to the home page. Or **A site**: the Button 5 site |
+| Kiosk Sites, **Return to the home page after** | Minutes (0 = off): back to the home page. Counts from the last button press or page change, so it doesn't interrupt someone using the touchscreen |
+| Screen, **Night schedule** | **At night**: Off, Dim or Backlight off, between the **From** and **to** times (24-hour HH:MM; can cross midnight). **Night brightness** for Dim. Any button press brightens the screen for 2 minutes |
 | Buttons and knob | Claimed by the kiosk (exclusive access), so they no longer also reach the page as keypresses: the stock kiosk let the top buttons type digits into text boxes and the knob press click links. **Home & Browser → Also send buttons to the page** brings the stock behaviour back |
 | Button handling | Events are handled as fast as they arrive. The stock loop paused 0.1 s after every event and also queued key releases and sync markers, so a fast knob spin built up a backlog that kept going after the knob stopped |
-| Home & Browser, **Browser Cache (MB)** | 64 MB by default in `/var/cache/crm-chromium` (the stock kiosk runs Chromium with no disk cache, so every site switch downloads everything again). 0 turns it off. Takes effect when the kiosk restarts |
+| Home & Browser, **Browser cache** | 64 MB by default in `/var/cache/crm-chromium` (the stock kiosk runs Chromium with no disk cache, so every site switch downloads everything again). 0 turns it off. Takes effect when the kiosk restarts |
 | Home & Browser, **Low memory mode** | On by default. Chromium stops keeping the previous site in memory after a switch (Back reloads it), runs sites in at most two page processes instead of one per site, and uses its low-end device mode. Also fixes a stock bug: the kiosk passed `--disable-features` twice and Chromium only honours the last one |
-| Home & Browser, **Compressed swap in RAM (MB)** | 256 by default: `crm-zram.service` sets up zram, so memory pressure squeezes pages in RAM instead of thrashing the storage (on Home Assistant the stock kiosk dropped to 50 MB free with the kernel's memory reclaimer at 73% CPU). 0 turns it off. Takes effect after a reboot |
+| Home & Browser, **Compressed swap in RAM** | 256 by default: `crm-zram.service` sets up zram, so memory pressure squeezes pages in RAM instead of thrashing the storage (on Home Assistant the stock kiosk dropped to 50 MB free with the kernel's memory reclaimer at 73% CPU). 0 turns it off. Takes effect after a reboot |
 | Backlight script | Checks the display state once a second instead of 5 times (each check starts three programs); wake-up after screen sleep can take up to a second |
-| Screen, **Screen Rotation** | Hint added: on the landscape image choose Clockwise. On install, a landscape image with Screen Rotation still on None is switched to Clockwise, because the kiosk rewrites its X config from this setting whenever a Screen setting is saved, and None turns the screen portrait |
-| Screen, **Screen Brightness** | Slider tops out at 255. The stock 256 means "off" to the backlight |
+| Screen, **Rotation** | Hint added: on the landscape image choose Clockwise. On install, a landscape image with Rotation still on None is switched to Clockwise, because the kiosk rewrites its X config from this setting whenever a Screen setting is saved, and None turns the screen portrait |
+| Screen, **Brightness** | Shown as a percentage. Tops out at 255 (100%): the stock 256 means "off" to the backlight |
 | Home Assistant | Skipped when no token is set, so the buttons still start |
-| Button simulator on the config page | Hover a number to see which site it loads |
-| Menu on the left | **Browser DevTools** link hidden, since the host installer removes its port forward. Bring it back with **Home & Browser → Show Browser DevTools link** (and the host installer's `--keep-devtools`) |
+| Buttons on the config page's Car Thing | Hover one to see which site it loads |
+| Browser DevTools page | Its link is hidden, since the host installer removes its port forward. **Home & Browser → Show the Browser DevTools link** adds it under Logs (it also needs the host installer's `--keep-devtools`) |
 
 The browser is controlled through Chromium's DevTools port on the Car Thing (127.0.0.1:9222)
 using only the Python standard library, so nothing else needs installing.
 
 ## Status board
 
-Each **Check** box on the Status Board tab takes `Name = target`. The kind of check comes from the target:
+Each check on the Status Board tab has a **Name** and an **Address** (saved as `Name = target`). The kind of check comes from the address:
 
-| Target | Check | Example |
+| Address | Check | Example |
 |---|---|---|
 | IP address or hostname | Ping (one packet, 2 s timeout) | `mini-01 = 10.0.0.21` |
 | `host:port` | The port accepts a connection | `k3s API = 10.0.0.21:6443` |
 | `http://` or `https://` address | The page answers. A login page (401 or 403) counts as up; a 5xx error or no answer is down. Certificates aren't checked, since homelab ones are often self-signed | `Grafana = http://grafana.lan:3000` |
 
-Leave out `Name =` and the target becomes the name. A box that can't be used is skipped, and the line
-under the config page's tabs says which one and why (for example, a port above 65535). The checks run on the Car Thing, in the
+Leave the name empty and the address becomes the name. A check that can't be used is skipped, and the
+Status Board tab marks it in amber with the reason (for example, a port above 65535). The checks run on the Car Thing, in the
 background, so they never slow down the buttons. The Pi doesn't need anything new.
 
 The status page and its data (`/status.json`) are served by the kiosk's web server, the same one

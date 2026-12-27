@@ -34,7 +34,7 @@ ssh superbird@fe80::<pi-address>%usb0
 
 | Symptom | Fix |
 |---|---|
-| Web UI screen viewer shows the landscape screen inside a tall portrait box | Config page → **Screen** → **Web Viewer Orientation** → Landscape (needs the installer) |
+| The config page's live screen shows the landscape picture inside a tall portrait screen | Config page → **Screen** → **Live screen shape** → Landscape (needs the installer) |
 | `journalctl -u kiosk` shows nothing | Use `sudo`. The service also clears its logs every time it starts |
 | Screen goes dark with Screen Brightness all the way up | Upstream bug: 256 means off. Fixed by the installer (1.3.1+); without it, use 252 or lower |
 | Clock is several hours off | `sudo timedatectl set-timezone <Your/Zone>` on the Car Thing |
@@ -52,13 +52,13 @@ ssh superbird@fe80::<pi-address>%usb0
 | On Ethernet: web UI (`http://<host-ip>/`) and `ssh -p 2022` refused, but `:9090` works | The forwards only match `wlan0`. Run the installer on the Pi, or see [host setup step 7](host-setup.md#7-wired-ethernet-with-the-waveshare-hat) |
 | Site buttons and the theme are gone after "Update to Latest" | The auto re-apply service puts them back at the next boot. Check `journalctl -u crm-reapply` on the Car Thing; if it says the kiosk version is newer than 2.0.1, this project doesn't support it yet. Installed with `--no-autofix`? Run the installer on both again |
 | Installer: "changed by something else (a kiosk update to a newer version?)" | The kiosk files aren't 2.0/2.0.1 anymore, or were hand-edited. `--force` replaces them with the patched 2.0 files (only if you're sure they're 2.0) |
-| Browser DevTools link is missing, or its page is blank | The installer hides the link and removes the LAN forward. Run the Pi installer with `--keep-devtools`, then turn on **Home & Browser → Show Browser DevTools link** |
+| Browser DevTools link is missing, or its page is blank | The installer hides the link and removes the LAN forward. Run the Pi installer with `--keep-devtools`, then turn on **Home & Browser → Show the Browser DevTools link** |
 | Screen turns portrait after saving Allow Screen Sleep (or another Screen setting) | Upstream: the landscape image's rotation lives in its X config, which the kiosk rewrites from **Screen Rotation**. Set **Screen Rotation: Clockwise** and save. The installer (1.8+) does this on install |
 | Top buttons type digits into text boxes on a page, or the knob press clicks things on the page | Stock kiosk behaviour: the buttons also reach the page as keys. Fixed by the installer (1.9+); check **Home & Browser → Also send buttons to the page** is off and restart the kiosk |
 | Heavy sites (Home Assistant) make the whole Car Thing lag | It's running out of memory: check with `free -m` (available near 50 MB, `kswapd0` busy in `top`). **Low memory mode** and **Compressed swap in RAM** (1.10+) help; a lighter dashboard made for the small screen helps more |
 | Switching sites is slow | Pages load on a slow CPU with software screen rotation. **Home & Browser → Browser Cache (MB)** (1.9+) keeps pages you've visited, so the second visit is quicker |
 | Knob wheel shows hostnames instead of names | Names and icons are learned once each site has been on screen; open each site once |
-| Screen stays dim during the day | Check **Night Schedule** times on the Screen tab (24-hour HH:MM). Press a button to brighten it for 2 minutes |
+| Screen stays dim during the day | Check the **Night schedule** times on the Screen tab (24-hour HH:MM). Press a button to brighten it for 2 minutes |
 | `eth0` shows `NO-CARRIER` | Cable or switch port. Check the link lights and that the switch is powered and uplinked |
 | The Pi shows up twice on the network | Wi-Fi and Ethernet both got addresses. Move the IP reservation to the HAT's MAC and turn off Wi-Fi |
 
@@ -68,5 +68,6 @@ ssh superbird@fe80::<pi-address>%usb0
 |---|---|
 | Every ping check is down, but the hosts are up | The Car Thing reaches your network through the Pi. Check that the Car Thing can load your other sites; if it can't, the Pi's forwarding is the problem, not the checks |
 | A web check is down with "no response", but the page opens on your PC | The Car Thing can't resolve the name or reach it. Try the IP address in the check, like `http://10.0.0.21:3000` |
-| A check you typed doesn't appear | The target isn't a hostname, IP address, `host:port` or `http(s)://` address, so it's skipped. Check for spaces or stray characters |
+| A check you typed doesn't appear | The address isn't a hostname, IP address, `host:port` or `http(s)://` address, so it's skipped. The Status Board tab marks it in amber and says why |
+| The config page looks like the old grey page, or half-styled, after an update | The browser kept the old style sheet. Press Ctrl+F5 (Cmd+Shift+R on a Mac) |
 | The banner keeps coming back | It returns each time a check recovers and fails again. A host that drops in and out needs fixing, or raise **Alert after** |

@@ -27,7 +27,9 @@ RackThing's installer adds these to the [superbird-debian-kiosk](https://github.
   screen at night, and the back button dismisses it
 - **Display health:** a warning if the Car Thing runs low on memory, and an automatic reload if the
   page stops responding
-- **Dark and light themes** for the config page
+- **A redesigned config page:** the Car Thing on the left with a live view of its screen (click its buttons
+  and knob to press them), settings on the right with help under each one, and a save bar that shows what
+  you've changed. Dark and light themes, and it works on a phone
 
 It also fixes several bugs in the stock kiosk. Full list: [installer/README.md](installer/README.md#what-it-adds).
 
@@ -126,9 +128,9 @@ Then open `http://<host-ip>/` and set it up:
 1. **Status Board** tab: add the hosts to watch. The board is the home page, so it shows at
    start-up and on Button 5.
 2. **Kiosk Sites** tab: put a full URL (starting with `http://` or `https://`) in each button you
-   want, and **Save**.
-3. If the screen viewer at the top of the config page shows a tall portrait box, set
-   **Screen → Web Viewer Orientation** to **Landscape**.
+   want, and **Save changes**.
+3. If the live screen on the config page shows a tall portrait screen, set
+   **Screen → Live screen shape** to **Landscape**.
 
 <details>
 <summary>Installing from your computer instead</summary>
@@ -174,7 +176,7 @@ each update.
 - The kiosk's setup forwards Chromium DevTools to the LAN (port 9223), which lets anyone on your
   network control the kiosk browser. The installer removes that forward on the host and hides the
   config page's Browser DevTools link. To keep it: `--keep-devtools` on the host, and
-  **Home & Browser → Show Browser DevTools link** on the config page.
+  **Home & Browser → Show the Browser DevTools link** on the config page.
 - The config page (`http://<host-ip>/`) has no login: anyone on your network can change settings or
   reboot the Car Thing. That's how the kiosk ships. Keep it on a network you trust.
 - Change the default `superbird` passwords: Car Thing SSH and VNC.
