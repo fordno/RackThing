@@ -2,8 +2,8 @@ MIT License
 
 Copyright (c) 2026 fordno
 
-Applies to the scripts and documentation in this repository. The faceplate design in cad/ is
-licensed separately under CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/).
+Applies to the scripts and documentation in this repository. The faceplate design (published on
+Printables and MakerWorld) is licensed separately under CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/).
 The patches modify files from bishopdynamics/superbird-debian-kiosk, which is MIT licensed.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

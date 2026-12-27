@@ -18,7 +18,13 @@ the panel, so the display runs wired from the rack switch.
 | [`docs/host-setup.md`](docs/host-setup.md) | Setting up the Pi Zero 2 W host (Bullseye), Wi-Fi, Ethernet HAT |
 | [`docs/troubleshooting.md`](docs/troubleshooting.md) | Every problem hit along the way and its fix |
 | [`patches/`](patches/) | Changes to the kiosk: top buttons switch sites, smarter back button, landscape web viewer |
-| [`cad/`](cad/) | STEP file for the 1U faceplate |
+
+## Get the faceplate
+
+The print files (STEP, STL and a Bambu print profile) are on:
+
+- **Printables:** _link coming soon_ <!-- PRINTABLES_LINK -->
+- **MakerWorld:** _link coming soon_ <!-- MAKERWORLD_LINK -->
 
 ## Hardware
 
@@ -40,7 +46,7 @@ the panel, so the display runs wired from the rack switch.
 - The Car Thing (64 mm tall) overhangs the 1U panel by about 10 mm above and below on purpose.
   Mount it in the **top U**, with at least **0.5U free below it** (a 0.5U patch panel or blank).
 
-Print files and print profile: **[Printables link]** · **[MakerWorld link]**
+See [Get the faceplate](#get-the-faceplate) for the print files.
 
 Printed in eSUN PLA+ on a Bambu P1S: 0.2 mm layers, 2 walls, 15% gyroid, auto supports from the
 build plate only, front face down. About 38 g and 1 h 15 min.
@@ -75,7 +81,7 @@ build plate only, front face down. About 38 g and 1 h 15 min.
 - Kiosk image and host scripts: [bishopdynamics/superbird-debian-kiosk](https://github.com/bishopdynamics/superbird-debian-kiosk) (MIT)
 - Flashing tool: [ThingLabsOSS/superbird-tool](https://github.com/thinglabsoss/superbird-tool), fork of bishopdynamics/superbird-tool
 - Scripts and docs in this repo: MIT (see [`LICENSE`](LICENSE))
-- Faceplate design (`cad/`): CC BY-NC 4.0, an original design by fordno
+- Faceplate design (on Printables and MakerWorld): CC BY-NC 4.0, an original design by fordno
 
 **How this was made:** The faceplate is my own design in Fusion 360. The patch scripts and
 documentation were written with help from Claude (Anthropic) and tested by me on the actual
