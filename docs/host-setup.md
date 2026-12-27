@@ -115,8 +115,8 @@ sudo iptables -t nat -S PREROUTING     # every rule should show "! -i usb0"
 ```
 
   `/etc/iptables/rules.v4` loads at boot, so this sticks. Running `prep_host.sh` again, or
-  **Update to Latest** in the Host Maintenance Center, writes the `wlan0` rules back, so repeat it
-  after either.
+  **Update to Latest** in the Host Maintenance Center, writes the `wlan0` rules back. If you used the
+  installer, it notices and fixes them again on its own. If you did it by hand, repeat it after either.
 - Once Ethernet works, move your IP reservation to the HAT's MAC address and turn off Wi-Fi and
   Bluetooth:
 
