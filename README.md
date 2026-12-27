@@ -5,8 +5,8 @@
 Turn a discontinued **Spotify Car Thing** into a touchscreen status display for a 10" homelab rack.
 
 The Car Thing runs a fullscreen Chromium kiosk, holds onto a 1U faceplate with magnets, and is
-hosted by a **Raspberry Pi Zero 2 W** (optionally with a **Waveshare Ethernet/USB HUB HAT (B)**) mounted behind
-the panel, so the display runs wired from the rack switch.
+hosted by a **Raspberry Pi Zero 2 W** mounted behind the panel. Add a **Waveshare Ethernet/USB HUB HAT (B)**
+to run it wired from the rack switch, or leave it off and use Wi-Fi.
 
 > **Status:** working personal project (see the [changelog](CHANGELOG.md)). Provided as-is, with no support promised.
 
