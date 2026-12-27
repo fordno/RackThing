@@ -14,7 +14,7 @@ RackThing's installer adds these to the [superbird-debian-kiosk](https://github.
 
 - **Kiosk Sites:** give each top button a site to show fullscreen
 - **Knob wheel:** turn the knob to pick from up to 8 sites, press it to open one
-- **Button 5 is Home:** back to the kiosk's start page
+- **Status board as the home page:** the kiosk starts on it and Button 5 goes back to it (or pick your own home page)
 - **Rack display extras:** return to the home page when nobody's used it for a while, and a night
   schedule that dims the screen or turns it off
 - **Low memory mode:** compressed swap and leaner browser settings, so heavy dashboards like
@@ -111,10 +111,14 @@ scp rackthing_install.py superbird@192.168.7.2:~/
 ssh -t superbird@192.168.7.2 "sudo python3 ~/rackthing_install.py"
 ```
 
-Then open `http://<host-ip>/` → **Kiosk Sites** tab, put a full URL (starting with `http://` or
-`https://`) in each button you want, and **Save**. For the status board, add your hosts on the
-**Status Board** tab and put `status` in a site box. If the screen viewer at the top of the config
-page shows a tall portrait box, set **Screen → Web Viewer Orientation** to **Landscape**.
+Then open `http://<host-ip>/` and set it up:
+
+1. **Status Board** tab: add the hosts to watch. The board is the home page, so it shows at
+   start-up and on Button 5.
+2. **Kiosk Sites** tab: put a full URL (starting with `http://` or `https://`) in each button you
+   want, and **Save**.
+3. If the screen viewer at the top of the config page shows a tall portrait box, set
+   **Screen → Web Viewer Orientation** to **Landscape**.
 
 <details>
 <summary>Installing from your computer instead</summary>

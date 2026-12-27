@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.13.0 (2026-12-27)
+- **The status board is the home page** by default: the kiosk starts on it, Button 5 (Home) opens it, and the
+  kiosk returns to it when idle. **Kiosk Sites → Home page → Browser URL** brings back the old behaviour
+- The home page is left off the knob wheel, since Button 5 already goes there
+- If Chromium opens the board before the kiosk's web server is up at boot, it's loaded again a few seconds later
+- Saving the Browser URL or Home page on the config page goes to the home page right away
+- Fix: the wheel showed a site twice if one box had a trailing slash and another didn't
+
 ## 1.12.0 (2026-12-27)
 - **Status board** (new Status Board tab): up to 12 checks as `Name = target`. An IP address or hostname is pinged,
   `host:port` checks the port, and an `http(s)://` address checks the page. Shown at `/status` as green and red

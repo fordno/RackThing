@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""RackThing installer (v1.12.0)
+"""RackThing installer (v1.13.0)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -11,7 +11,7 @@ Patches superbird-debian-kiosk v2.0 so that:
     default; Original keeps the stock look)
   - Home Assistant is optional: skipped without a token, unchanged with one
   - Knob site wheel: turning the knob shows a wheel of up to 8 sites over the page, pressing it opens the
-    highlighted one; Button 5 is a Home button (back to the Browser URL)
+    highlighted one; Button 5 is a Home button (the status board unless set otherwise)
   - Rack display extras, off until set: return to the home page after a quiet spell, night schedule that
     dims or turns off the backlight
   - Screen Brightness slider tops out at 255 (the stock 256 turns the backlight off)
@@ -51,7 +51,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.12.0'
+VERSION = '1.13.0'
 MARKER = f'# rackthing {VERSION}'
 MARKER_PREFIXES = ('# rackthing ', '# carthing-rack-monitor ')  # the project's name before 1.11
 STOCK_SUFFIX = '.crm-stock'
@@ -117,10 +117,22 @@ SITE_CATEGORY = '''    {
         'label': 'Kiosk Sites',
         'description': 'Give each top button a site to show fullscreen in the kiosk. Empty buttons fall back to Home Assistant (Home Assistant Buttons tab)',
         'parameters': [
+            {
+                "name": "home_page",
+                "label": "Home page",
+                "tooltip": "What the kiosk starts on, what Button 5 (Home) opens, and where it returns when nobody has used it for a while. Status board: the built-in board (Status Board tab). Browser URL: the URL on the Browser tab. The home page is left off the knob wheel",
+                "default": "status",
+                "type": "select",
+                "variant": "dropdown",
+                "select_values": {
+                    "status": "Status board",
+                    "url": "Browser URL"
+                }
+            },
 ''' + ''.join(site_param(n, f'Button {n}') for n in '1234') + '''            {
                 "name": "button5_action",
                 "label": "Button 5 (far right)",
-                "tooltip": "Home: back to the Browser URL, the page the kiosk starts on. Site: the Button 5 site below",
+                "tooltip": "Home: back to the home page (Home page above). Site: the Button 5 site below",
                 "default": "home",
                 "type": "select",
                 "variant": "dropdown",
@@ -184,7 +196,7 @@ SITE_CATEGORY = '''    {
             {
                 "name": "home_return_minutes",
                 "label": "Return to home page after (minutes)",
-                "tooltip": "Go back to the Browser URL (the page the kiosk starts on) after this many minutes with no button presses and no page changes. 0 turns it off",
+                "tooltip": "Go back to the home page (Home page above) after this many minutes with no button presses and no page changes. 0 turns it off",
                 "default": 0,
                 "type": "int",
                 "variant": "slider",
@@ -213,7 +225,7 @@ def status_param(n: int) -> str:
 
 STATUS_CATEGORY = '''    {
         'label': 'Status Board',
-        'description': 'Each check is a tile on the status board. To show the board, put status in any site box on the Kiosk Sites tab, or use http://localhost/status as the Browser URL. From another computer it is at /status on this page',
+        'description': 'Each check is a tile on the status board, which is the home page unless Kiosk Sites says otherwise (put status in a site box to show it anywhere else). From another computer it is at /status on this page',
         'parameters': [
 ''' + ''.join(status_param(n) for n in range(1, 13)) + '''            {
                 "name": "status_interval",
@@ -358,6 +370,10 @@ def patch_config_schema(src: str) -> str:
                     "max": 255,
                     "step": 5
                 }''', 'schema brightness')
+    # Browser URL: only the home page when Kiosk Sites -> Home page says so
+    src = sub(src, '"tooltip": "URL to point the browser at",',
+              '"tooltip": "The home page when Kiosk Sites -> Home page is set to Browser URL (by default the status board is the home page)",',
+              'schema browser url tooltip')
     # Screen Rotation: the landscape image rotates in its own X config, which the kiosk overwrites from this setting
     src = sub(src, '"tooltip": "Rotate the screen 90deg CW or CCW, or upside-down",',
               '"tooltip": "Landscape image: choose Clockwise, or the screen turns portrait the next time a Screen setting is saved. Rotate the screen 90deg CW or CCW, or upside-down",',
@@ -839,8 +855,10 @@ BUTTON_METHODS = r'''
     # ---- RackThing: rack display features (home button, knob wheel, home return, night schedule) ----
 
     def home_site(self) -> str:
-        """The home page: the Browser URL, which the kiosk loads when it starts"""
-        return str(self.cfg('url', '') or '').strip()
+        """The home page, which the kiosk starts on: the status board, unless Kiosk Sites -> Home page is the Browser URL"""
+        if self.cfg('home_page', 'status') == 'url':
+            return str(self.cfg('url', '') or '').strip()
+        return self.STATUS_URL
 
     def go_home(self):
         home = self.home_site()
@@ -853,12 +871,14 @@ BUTTON_METHODS = r'''
     WHEEL_TIMEOUT = 5.0  # seconds without knob input before the wheel closes on its own
 
     def wheel_urls(self) -> list:
-        """Buttons 1-4 sites, then the wheel-only sites; no repeats, at most 8"""
+        """Buttons 1-4 sites, then the wheel-only sites; no repeats, not the home page (Button 5), at most 8"""
         urls = []
+        seen = {self.home_site().rstrip('/')}  # a trailing slash doesn't make a different site
         keys = [f'site_button_{n}' for n in '1234'] + [f'wheel_site_{n}' for n in '1234']
         for key in keys:
             url = self.site_url(self.cfg(key, ''))
-            if url.startswith(('http://', 'https://')) and url not in urls:
+            if url.startswith(('http://', 'https://')) and url.rstrip('/') not in seen:
+                seen.add(url.rstrip('/'))
                 urls.append(url)
         return urls[:self.WHEEL_MAX]
 
@@ -1061,6 +1081,11 @@ BUTTON_METHODS = r'''
     def crm_tick_locked(self, now: float, mono: float):
         """now: the wall clock, for the night schedule; mono: a clock that never jumps, for the idle timer
         (the Car Thing boots with an old date, and the jump when it syncs would count as hours of no activity)"""
+        # the status board didn't load (at boot Chromium can be faster than the kiosk's web server): try again
+        try:
+            self.board_retry()
+        except Exception as ex:
+            self.log.debug(f'Status board check skipped: {ex}')
         # alert banner and display health note (redrawn every tick, so they survive page changes)
         try:
             self.overlay_update()
@@ -1160,6 +1185,23 @@ BUTTON_METHODS = r'''
     STATUS_MAX = 12
     STATUS_URL = 'http://localhost/status'
     MEM_LOW_MB = 40
+
+    STATUS_TITLE = 'Rack status'
+
+    def board_retry(self):
+        """If the kiosk tab is on the status board but the page isn't there (title missing) for two ticks, load it again"""
+        tabs = self.page_tabs()
+        if not tabs:
+            return
+        tab = self.kiosk_tab(tabs)
+        if str(tab.get('url', '')).startswith(self.STATUS_URL) and tab.get('title') != self.STATUS_TITLE:
+            self.crm_board_miss += 1
+            if self.crm_board_miss >= 2:
+                self.crm_board_miss = 0
+                self.log.info('Status board did not load, loading it again')
+                self.cdp(tab, 'Page.navigate', {'url': self.STATUS_URL})
+        else:
+            self.crm_board_miss = 0
 
     def site_url(self, value) -> str:
         """A site box's value as a URL: the word status means the built-in status board"""
@@ -1595,8 +1637,9 @@ def patch_mod_buttons(src: str) -> str:
     src = sub(src, """        self.light_buffer: BufferedLight = None  # pyright: ignore[reportAttributeAccessIssue]
 
     def start(self):""", """        self.light_buffer: BufferedLight = None  # pyright: ignore[reportAttributeAccessIssue]
-        self.current_home: str = str(self.cfg('url', '') or '')
+        self.current_home: str = self.home_site()
         self.kiosk_id = None
+        self.crm_board_miss = 0
         self.crm_stop = None
         self.crm_night = None
         self.crm_wake_until = 0.0
@@ -1893,12 +1936,29 @@ def patch_mod_webserver(src: str) -> str:
               "            web.get('/status', self.get_web_status),  # pyright: ignore[reportArgumentType]\n"
               "            web.get('/status.json', self.get_web_status_json),  # pyright: ignore[reportArgumentType]\n",
               'webserver routes')
+    src = sub(src, """            if 'url' in changed_params:
+                self.log.info('Applying URL update without restarting chromium')
+                self.chromium.chromium_navigate(self.config.get('url'))
+""", """            if 'url' in changed_params or 'home_page' in changed_params:
+                self.log.info('Applying URL update without restarting chromium')
+                self.chromium.chromium_navigate(self.buttons.home_site())  # rackthing: the status board or the Browser URL
+""", 'webserver home page')
     src = sub(src, "    def get_novnc_files(self, request: web.Request) -> web.Response:\n",
               WEBSERVER_METHODS + "    def get_novnc_files(self, request: web.Request) -> web.Response:\n", 'webserver handlers')
     return src
 
 
 CHROMIUM_HELPER = """
+
+def crm_home_url(config) -> str:
+    \"\"\"rackthing: the page the kiosk starts on: the status board, unless Kiosk Sites -> Home page is the Browser URL\"\"\"
+    try:
+        if config.get('home_page') == 'url':
+            return config.get('url')
+    except KeyError:
+        return config.get('url')
+    return 'http://localhost/status'
+
 
 def crm_chromium_args(args: list, low_memory: bool) -> list:
     \"\"\"RackThing: Chromium honours only the last --disable-features, and the kiosk passes two,
@@ -1964,6 +2024,8 @@ def patch_mod_chromium(src: str) -> str:
             chromium_args = crm_chromium_args(chromium_args, low_memory)
 """, 'chromium cache')
     src = sub(src, "from mod_common import ModService\n", "from mod_common import ModService\n" + CHROMIUM_HELPER, 'chromium helper')
+    src = sub(src, "        url: str = self.config.get('url')\n",
+              "        url: str = crm_home_url(self.config)  # rackthing: the status board, unless set otherwise\n", 'chromium start page')
     return src
 
 

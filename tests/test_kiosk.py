@@ -107,6 +107,7 @@ mc = types.ModuleType('mod_chromium'); mc.Chromium = type('Chromium', (), {'crdp
 
 import mod_buttons
 cfg.set('url', 'http://home.lan/'); cfg.set('ha_token', '')
+cfg.set('home_page', 'url')  # the tests below were written for the Browser URL as home; the status board default is tested at the end
 cfg.set('health_warnings', False)  # the 5 s page probe would add calls to the counts below; tested on its own at the end
 b = mod_buttons.Buttons(cfg, log)
 assert b.current_home == 'http://home.lan/'
@@ -460,3 +461,39 @@ broken = json.loads(mod_webserver.WebServer.get_web_status_json(types.SimpleName
 assert broken['total'] == 0 and 'error' in broken
 html = pr.get_web_home(None).text; assert 'crm_display_health' in html and 'Open status board' in html
 print('status page + JSON OK')
+
+# ---------------- v1.13: the status board is the home page by default, and stays off the wheel ----------------
+assert 'home_page' in cfg.renderer.render_form() and 'Status board' in cfg.renderer.render_form()
+cfg.set('home_page', 'status')
+assert b.home_site() == 'http://localhost/status'
+assert mod_buttons.Buttons(cfg, log).current_home == 'http://localhost/status', 'starts on the board'
+state['tabs'] = [{'id': 'K', 'type': 'page', 'url': 'http://one.lan/'}]; b.kiosk_id = 'K'
+cfg.set('button5_action', 'home'); state['calls'].clear(); b.handle_button('m')
+assert navs() == ['http://localhost/status'], 'Button 5 goes to the board'
+# the home page is never on the wheel, whichever it is
+cfg.set('site_button_1', 'http://one.lan/'); cfg.set('site_button_2', 'status'); cfg.set('site_button_3', ''); cfg.set('site_button_4', '')
+for n in '1234': cfg.set(f'wheel_site_{n}', '')
+cfg.set('wheel_site_1', 'http://localhost/status/'); cfg.set('wheel_site_2', 'http://two.lan/')
+assert b.wheel_urls() == ['http://one.lan/', 'http://two.lan/'], b.wheel_urls()
+cfg.set('home_page', 'url'); cfg.set('url', 'http://two.lan')
+assert b.home_site() == 'http://two.lan' and b.wheel_urls() == ['http://one.lan/', 'http://localhost/status'], b.wheel_urls()
+state['calls'].clear(); b.handle_button('m'); assert navs() == ['http://two.lan'], 'Browser URL as home'
+cfg.set('home_page', 'status'); cfg.set('site_button_2', ''); cfg.set('wheel_site_1', ''); cfg.set('wheel_site_2', '')
+# at boot Chromium can open the board before the web server is up: an untitled board gets loaded again
+state['tabs'] = [{'id': 'K', 'type': 'page', 'url': 'http://localhost/status', 'title': 'localhost/status'}]
+state['calls'].clear(); b.board_retry(); assert navs() == [], 'one miss can just be loading'
+b.board_retry(); assert navs() == ['http://localhost/status'], 'loaded again'
+state['tabs'][0]['title'] = 'Rack status'; state['calls'].clear(); b.board_retry(); b.board_retry(); assert navs() == [], 'loaded fine: left alone'
+state['tabs'] = [{'id': 'K', 'type': 'page', 'url': 'http://one.lan/', 'title': 'one.lan'}]; b.board_retry(); b.board_retry(); assert navs() == [], 'other sites untouched'
+# Chromium starts on the home page
+src = open(os.path.join(SCRIPTS, 'mod_chromium.py')).read()
+assert "url: str = crm_home_url(self.config)" in src
+ns = {}; exec(src[src.index('def crm_home_url'):src.index('def crm_chromium_args')], ns)
+cfg.set('url', 'http://dash.lan/')
+cfg.set('home_page', 'status'); assert ns['crm_home_url'](cfg) == 'http://localhost/status'
+cfg.set('home_page', 'url'); assert ns['crm_home_url'](cfg) == 'http://dash.lan/'
+# saving the Browser URL or Home page sends Chromium to the home page, not always the Browser URL
+ws_src = open(os.path.join(SCRIPTS, 'mod_webserver.py')).read()
+assert "if 'url' in changed_params or 'home_page' in changed_params:" in ws_src and 'chromium_navigate(self.buttons.home_site())' in ws_src
+cfg.set('home_page', 'status')
+print('status board as the home page OK (default, Button 5, idle return target, off the wheel, retry at boot, Chromium start, saving)')

@@ -17,7 +17,7 @@ See the main [README](../README.md#install) for how to copy and run it.
 
 | Where | Change |
 |---|---|
-| Config page, new **Kiosk Sites** tab | **Button 1-4** and **Button 5 (recessed m)**: a full URL each. **Button next to knob**: Browser back or Home Assistant scene |
+| Config page, new **Kiosk Sites** tab | **Home page**: Status board (default) or Browser URL. **Button 1-4** and **Button 5 (recessed m)**: a full URL each. **Button next to knob**: Browser back or Home Assistant scene |
 | Config page, under the tabs | **Show Home Assistant settings** switch: hides the Home Assistant, Knob and Home Assistant Buttons tabs. On by default only if a Home Assistant token is set; each browser remembers its choice |
 | Config page, new **Status Board** tab | **Check 1-12**: `Name = target` each (see [Status board](#status-board)). **Check every (seconds)**, **Alert banner**, **Alert after (failed checks in a row)**, **Alerts wake the screen at night**, **Display health warnings** |
 | Config page, under the tabs | A line with the status board count and the display's health, and a link to open the status board |
@@ -28,11 +28,12 @@ See the main [README](../README.md#install) for how to copy and run it.
 | Button next to knob | Browser back: closes an extra tab if a link opened one, otherwise goes back one page |
 | Knob | Home Assistant light control if Home Assistant is set up. Otherwise **Knob** on Kiosk Sites: **Site wheel** (default) or Nothing |
 | Site wheel | Turn: a wheel of up to 8 sites appears over the page (Buttons 1-4, then **Wheel-only site 1-4**) and the highlight moves. Press: open the highlighted site (or open the wheel if it's closed). Back, a top button, or 5 seconds without input: close it. Labels and icons come from each site's page title and icon, remembered in `/etc/kiosk/crm_sites.json` once the site has been shown |
-| Status board | A page of green and red tiles at `/status` on the kiosk: failures first, each with its result ("ping · 2 ms", "no reply · down 4 min"). It refreshes every 5 seconds. Put `status` in any site box to show it on a button or the wheel, or use `http://localhost/status` as the Browser URL to make it the home page |
+| Home page | The status board by default: the kiosk starts on it, Button 5 (Home) opens it, and it's where the kiosk returns when idle. **Kiosk Sites → Home page → Browser URL** uses the Browser tab's URL instead. Whichever it is, it's left off the knob wheel, since Button 5 already goes there |
+| Status board | A page of green and red tiles at `/status` on the kiosk: failures first, each with its result ("ping · 2 ms", "no reply · down 4 min"). It refreshes every 5 seconds. Put `status` in any site box to also show it on a button or the wheel |
 | Alert banner | When a check fails 2 times in a row (adjustable), a red banner shows at the top of whatever page is on screen, naming what's down and for how long. The button next to the knob dismisses it; it comes back if that check recovers and fails again. During the night schedule it brings the screen back to normal brightness until dismissed or fixed |
 | Display health | Every 5 seconds: if the Car Thing has had less than 40 MB of memory free for 15 seconds, a small amber note shows in the bottom corner. If the page hasn't answered for about 20 seconds (hung or crashed), it's reloaded and the note says so for a minute. Also shown on the status board and the config page |
-| Kiosk Sites, **Button 5 (far right)** | **Home** (default): back to the Browser URL, the page the kiosk starts on. Or **Site**: the Button 5 site |
-| Kiosk Sites, **Return to home page after** | Minutes (0 = off): back to the Browser URL. Counts from the last button press or page change, so it doesn't interrupt someone using the touchscreen |
+| Kiosk Sites, **Button 5 (far right)** | **Home** (default): back to the home page. Or **Site**: the Button 5 site |
+| Kiosk Sites, **Return to home page after** | Minutes (0 = off): back to the home page. Counts from the last button press or page change, so it doesn't interrupt someone using the touchscreen |
 | Screen, **Night Schedule** | Off, Dim or Backlight off, between **Night Starts** and **Night Ends** (24-hour HH:MM; can cross midnight). **Night Brightness** for Dim. Any button press brightens the screen for 2 minutes |
 | Buttons and knob | Claimed by the kiosk (exclusive access), so they no longer also reach the page as keypresses: the stock kiosk let the top buttons type digits into text boxes and the knob press click links. **Browser → Also send buttons to the page** brings the stock behaviour back |
 | Button handling | Events are handled as fast as they arrive. The stock loop paused 0.1 s after every event and also queued key releases and sync markers, so a fast knob spin built up a backlog that kept going after the knob stopped |
