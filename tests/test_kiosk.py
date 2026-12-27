@@ -36,33 +36,95 @@ for want in ['status_check_1', 'status_check_12', 'status_interval', 'alert_bann
 assert 'Side Buttons' not in form and 'Site Buttons' not in form
 print('config schema + form OK, tab order', tabs)
 
-# --- page renderer viewer box + button titles
+# --- the RackThing config page (drawn from the schema)
 import page_renderer
+from html.parser import HTMLParser
+from config_schema import CONFIG_SCHEMA
 pr = page_renderer.PageRenderer.__new__(page_renderer.PageRenderer)
 pr.config = cfg; pr.log = log; pr.port = 80; pr.version='x'
 pr.novncjs_file = os.path.join(SCRIPTS, 'novnc.js')
+full_page = page_renderer.PageRenderer.render_full_page
 pr.render_full_page = lambda body, entrypoint='': body
+SCHEMA_NAMES = [p['name'] for c in CONFIG_SCHEMA for p in c['parameters']]
+
+class FormPost(HTMLParser):
+    """What a browser sends for the untouched form: the same rules as a real submit"""
+    def __init__(s):
+        super().__init__(); s.fields = []; s.names = set(); s.select = None; s.first = None; s.chosen = None; s.in_form = False
+    def handle_starttag(s, tag, attrs):
+        a = dict(attrs)
+        if tag == 'form' and a.get('id') == 'crm_form': s.in_form = True
+        if not s.in_form: return
+        if tag == 'input' and a.get('name'):
+            s.names.add(a['name']); t = a.get('type', 'text')
+            if t in ('checkbox', 'radio'):
+                if 'checked' in a: s.fields.append((a['name'], a.get('value', 'on')))
+            else: s.fields.append((a['name'], a.get('value', '')))
+        if tag == 'select': s.select = a['name']; s.names.add(a['name']); s.first = s.chosen = None
+        if tag == 'option' and s.select:
+            if s.first is None: s.first = a['value']
+            if 'selected' in a: s.chosen = a['value']
+    def handle_endtag(s, tag):
+        if tag == 'select' and s.select:
+            s.fields.append((s.select, s.chosen if s.chosen is not None else s.first)); s.select = None
+        if tag == 'form': s.in_form = False
+
+def post_untouched():
+    fp = FormPost(); fp.feed(pr.get_web_home(None).text)
+    return fp, json.loads(configmod.Config.config_urlquery_to_json(urlencode(fp.fields)))
+
+fp, saved = post_untouched()
+assert fp.names == set(SCHEMA_NAMES), ('every setting is a field on the page', set(SCHEMA_NAMES) ^ fp.names)
+assert saved == cfg.config, [k for k in saved if saved[k] != cfg.config[k]]
+# odd values survive an untouched save too: checks without spaces, a theme from an older version
+cfg.set('status_check_3', 'nas=nas.lan'); cfg.set('status_check_4', 'just-a-host'); cfg.set('night_start', '7:30')
+fp, saved = post_untouched()
+assert saved['status_check_3'] == 'nas=nas.lan' and saved['status_check_4'] == 'just-a-host' and saved['night_start'] == '7:30'
+cfg.set('ui_theme', 'original'); fp, saved = post_untouched(); assert saved['ui_theme'] == 'dark', 'old Original theme saves as Dark'
+cfg.set('ui_theme', 'dark'); cfg.set('status_check_3', ''); cfg.set('status_check_4', ''); cfg.set('night_start', '22:00')
 html = pr.get_web_home(None).text
-assert 'height: 360.0px; width: 600px' in html, 'landscape box'
-assert 'title="http://example.lan:3000/"' in html and 'title="no site set"' in html
+assert 'value="original"' not in html and 'value="light"' in html
+# the Car Thing drawing (landscape) or a plain portrait screen
+assert 'class="device"' in html and 'id="vnc_client_screen"' in html, 'landscape drawing'
+assert 'title="http://example.lan:3000/"' in html and 'title="No site set"' in html, 'button titles'
+assert "simulate_key('m')" in html and "simulate_key('ESC')" in html and "simulate_key('ENTER')" in html
 cfg.set('viewer_orientation', 'auto'); html = pr.get_web_home(None).text
-assert 'height: 600px; width: 360.0px' in html, 'auto portrait'
-cfg.set('screen_rotate', 'CW'); html = pr.get_web_home(None).text
-assert 'height: 360.0px; width: 600px' in html, 'auto CW'
-cfg.set('screen_rotate', 'None'); cfg.set('viewer_orientation', 'portrait')
-assert 'height: 600px; width: 360.0px' in pr.get_web_home(None).text
+assert 'class="pscreen"' in html and 'class="device"' not in html, 'auto portrait'
+cfg.set('screen_rotate', 'CW'); assert 'class="device"' in pr.get_web_home(None).text, 'auto CW'
+cfg.set('screen_rotate', 'None'); cfg.set('viewer_orientation', 'portrait'); assert 'class="pscreen"' in pr.get_web_home(None).text
+cfg.set('viewer_orientation', 'landscape')
+# one Home Assistant tab, marked off until a token is set
 cfg.set('ha_token', ''); html = pr.get_web_home(None).text
-i_tabs = html.index('tab_buttons_group'); i_tog = html.index('id="crm_ha_row"'); i_content = html.index('class="config_editor_tab_content"')
-assert i_tabs < i_tog < i_content, 'toggle sits between the tab row and the tab content'
-assert 'id="crm_ha_toggle">' in html, 'off without token'
-cfg.set('ha_token', 'abc'); assert 'id="crm_ha_toggle" checked>' in pr.get_web_home(None).text, 'on with token'
-cfg.set('ha_token', '')
-links = pr.render_pagelinks(); assert 'Browser DevTools' not in links and 'Home' in links, 'DevTools link hidden by default'
+tab_names = [_html.unescape(re.sub('<[^>]+>', '', t)) for t in re.findall(r'role="tab"[^>]*>(.*?)</button>', html)]
+assert tab_names == ['Home & Browser', 'Kiosk Sites', 'Status Board', 'Screen', 'VNC', 'Home Assistantoff'], tab_names
+cfg.set('ha_token', 'abc'); assert '<span class="off">off</span>' not in pr.get_web_home(None).text; cfg.set('ha_token', '')
+# values are escaped, dimmed settings are marked, sliders read in their units
+cfg.set('site_button_4', 'http://x.lan/"><script>alert(1)</script>'); html = pr.get_web_home(None).text
+assert '<script>alert(1)' not in html and '&quot;&gt;&lt;script&gt;' in html; cfg.set('site_button_4', '')
+assert 'data-dep="home_page=url"' in html and 'data-dep="night_mode!=none"' in html and 'data-dep="knob_action=wheel"' in html
+cfg.set('screen_brightness', 128); assert '>50%</output>' in pr.get_web_home(None).text
+assert page_renderer.PageRenderer.crm_fmt('pct', '', 0) == 'Off' and page_renderer.PageRenderer.crm_fmt('x', '', 1) == '1.0\u00d7'
+assert page_renderer.PageRenderer.crm_fmt('unit', 'MB', 64) == '64 MB'
+# the page frame, style sheet, menu and logs
+frame = full_page(pr, '<p>x</p>', 'config_entrypoint();')
+assert frame.startswith('<!DOCTYPE html>') and 'data-crm-theme' in frame and 'id="crm_theme_btn"' in frame and 'id="version_label"' in frame
+assert 'id="device_name"' in frame and 'id="page_overlay"' in frame and '/script.js' in frame and 'config_entrypoint();' in frame
+assert page_renderer.CRM_JS in frame and 'RackThing ' + page_renderer.RACKTHING_VERSION in frame
+css = pr.get_web_css(None).text; assert 'html[data-crm-theme="light"]' in css and '.savebar' in css
+links = pr.render_pagelinks(); assert 'Browser DevTools' not in links and 'service=Kiosk' in links, 'DevTools link hidden by default'
 cfg.set('show_devtools_link', True); assert 'Browser DevTools' in pr.render_pagelinks(); cfg.set('show_devtools_link', False)
-assert 'show_devtools_link' in cfg.renderer.render_form()
+pr.get_content_log = lambda svc: 'ERROR <b>bold</b> & more\n'
+class Req: rel_url = types.SimpleNamespace(query={'service': 'Kiosk'})
+logs = pr.get_web_logs(Req()).text
+assert '&lt;b&gt;bold&lt;/b&gt;' in logs and '<b>bold</b>' not in logs and 'id="log_content"' in logs, 'log lines are escaped'
 f2 = {k: v for k, v in cfg.config.items() if v not in ('', False)}; f2['show_devtools_link'] = 'on'
 js2 = json.loads(configmod.Config.config_urlquery_to_json(urlencode(f2))); assert js2['show_devtools_link'] is True
-print('page renderer OK (viewer, titles, HA toggle, DevTools link)')
+# the page script: save bar, check rows, results, tab memory
+for want in ["'/status.json'", "'#crm_save'", "'Reload Page'", "' is skipped: '", "'#install'",
+             'reportValidity', 'beforeunload', "'crm_tab'", 'stepUp']:
+    assert want in page_renderer.CRM_JS, want
+assert 'innerHTML' not in page_renderer.CRM_JS, 'names and URLs are set as text, never as HTML'
+print('config page OK (every setting posts back unchanged, device, tabs, escaping, frame, logs)')
 
 # --- fake Chromium DevTools (HTTP + websocket on one port)
 import time as _time_mod
@@ -449,7 +511,9 @@ b.health_probe(); assert 'Page.reload' in sent and b.crm_health == ['Page stoppe
 assert ('warning', 'Display health: the page stopped responding, reloading it') in log.lines
 b.cdp = real_cdp; b.health_probe(); assert b.crm_page_bad == 0
 cfg.set('health_warnings', False); b.health_probe(); assert b.crm_health == []
-print('display health OK (low memory, hung page reloaded, off)')
+state['calls'].clear(); b.reload_page()
+assert any(c[0] == 'cdp' and c[2] == 'Page.reload' for c in state['calls']), 'config page: Reload page'
+print('display health OK (low memory, hung page reloaded, off), Reload page OK')
 
 # the web server's status page and JSON
 import mod_webserver
@@ -461,8 +525,7 @@ data = json.loads(mod_webserver.WebServer.get_web_status_json(ws, None).text)
 assert data['total'] == 3 and data['checks'][0]['name'] == 'NAS'
 broken = json.loads(mod_webserver.WebServer.get_web_status_json(types.SimpleNamespace(buttons=None), None).text)
 assert broken['total'] == 0 and 'error' in broken
-html = pr.get_web_home(None).text; assert 'crm_display_health' in html and 'Open status board' in html
-assert 'Not used while Home page is the status board' in html, 'URL box dimmed while the board is home'
+assert all('n' in c for c in data['checks']) and data['checks'][0]['n'] >= 1, 'each result says which box it came from'
 print('status page + JSON OK')
 
 # ---------------- v1.13: the status board is the home page by default, and stays off the wheel ----------------
@@ -540,6 +603,4 @@ print('update notice OK')
 # the status page makes web checks into links; the config page shows problems and the update notice
 page = mod_webserver.WebServer.get_web_status(ws, None).text
 assert r"var web = k.kind === 'http' && /^https?:\/\//i.test(k.target || '');" in page and "document.createElement(web ? 'a' : 'div')" in page
-html = pr.get_web_home(None).text
-assert 'is skipped (' in html and 'How to update' in html and '"https://github.com/"+d.repo+"#install"' in html
-print('tap to open + config page notices OK')
+print('tap to open OK')

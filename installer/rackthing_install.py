@@ -51,7 +51,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.14.0'
+VERSION = '1.15.0'
 MARKER = f'# rackthing {VERSION}'
 REPO = 'fordno/RackThing'  # for the update notice on the config page
 MARKER_PREFIXES = ('# rackthing ', '# carthing-rack-monitor ')  # the project's name before 1.11
@@ -284,14 +284,13 @@ VIEWER_PARAM = '''            {
             {
                 "name": "ui_theme",
                 "label": "Config Page Theme",
-                "tooltip": "Default look of this web page. The switch at the top right changes it for just your browser. Original is the kiosk's stock grey look (no switch)",
+                "tooltip": "Default look of this web page. The Light/Dark button at the top right changes it for just your browser",
                 "default": "dark",
                 "type": "select",
                 "variant": "dropdown",
                 "select_values": {
                     "dark": "Dark",
-                    "light": "Light",
-                    "original": "Original"
+                    "light": "Light"
                 }
             },
             {
@@ -476,247 +475,1196 @@ def patch_config_schema(src: str) -> str:
 # page_renderer.py
 # ---------------------------------------------------------------------------------------------
 
-HA_TOGGLE_METHOD = r'''    def crm_theme_default(self) -> str:
-        try:
-            theme = str(self.config.get('ui_theme'))
-        except KeyError:
-            theme = 'dark'
-        return theme if theme in ('dark', 'light', 'original') else 'dark'
-
-    def crm_theme_head(self) -> str:
-        # rackthing: apply this browser's saved theme (or the configured default) before drawing
-        default = self.crm_theme_default()
-        if default == 'original':
-            return ''
-        return ('<script>(function(){var t="' + default + '";'
-                'try{var s=window.localStorage.getItem("crm_theme");if(s==="dark"||s==="light"){t=s;}}catch(e){}'
-                'document.documentElement.setAttribute("data-crm-theme",t);})();</script>')
-
-    def crm_theme_switch(self) -> str:
-        # rackthing: light mode switch at the top right, remembered per browser
-        if self.crm_theme_default() == 'original':
-            return ''
-        return ('<div id="crm_theme_row">'
-                '<label class="crm_switch"><input type="checkbox" id="crm_theme_toggle"><span class="crm_slider"></span></label>'
-                '<label class="crm_text" for="crm_theme_toggle">Light mode</label></div>'
-                '<script>(function(){var box=document.getElementById("crm_theme_toggle");'
-                'box.checked=document.documentElement.getAttribute("data-crm-theme")==="light";'
-                'box.addEventListener("change",function(){var t=box.checked?"light":"dark";'
-                'document.documentElement.setAttribute("data-crm-theme",t);'
-                'try{window.localStorage.setItem("crm_theme",t);}catch(e){}});})();</script>')
-
-    def crm_add_ha_toggle(self, configform: str) -> str:
-        """RackThing: switch under the config tabs that hides the Home Assistant tabs.
-        Starts on when a Home Assistant token is set; each browser then remembers its own choice."""
-        try:
-            has_token = bool(str(self.config.get('ha_token') or '').strip())
-        except KeyError:
-            has_token = False
-        checked = ' checked' if has_token else ''
-        toggle = (
-            '<style>'
-            '#crm_ha_row{display:flex;align-items:center;gap:10px;margin:8px 0 12px 0;}'
-            '#crm_ha_row .crm_switch{position:relative;display:inline-block;width:42px;height:22px;flex:none;}'
-            '#crm_ha_row .crm_switch input{opacity:0;width:0;height:0;}'
-            '#crm_ha_row .crm_slider{position:absolute;cursor:pointer;inset:0;background:var(--crm-border,#666);border-radius:22px;transition:.2s;}'
-            '#crm_ha_row .crm_slider:before{content:"";position:absolute;height:16px;width:16px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s;}'
-            '#crm_ha_row input:checked + .crm_slider{background:var(--crm-accent,#2e8b57);}'
-            '#crm_ha_row input:checked + .crm_slider:before{transform:translateX(20px);}'
-            '</style>'
-            '<div id="crm_ha_row">'
-            f'<label class="crm_switch"><input type="checkbox" id="crm_ha_toggle"{checked}><span class="crm_slider"></span></label>'
-            '<label for="crm_ha_toggle" style="cursor:pointer;">Show Home Assistant settings</label>'
-            '</div>'
-            '<div id="crm_display_health" style="font-size:13px;color:var(--crm-muted,#888);margin:-4px 0 12px 0;"></div>'
-            '<script>(function(){var el=document.getElementById("crm_display_health");var warn="#d18f1f";'
-            'function add(text,color){var s=document.createElement("div");s.textContent=text;if(color){s.style.color=color;}el.appendChild(s);return s;}'
-            'function link(parent,href,text,blank){var a=document.createElement("a");a.href=href;a.textContent=text;'
-            'if(blank){a.target="_blank";a.rel="noopener";}a.style.color="var(--crm-accent,#3fb68b)";parent.appendChild(a);}'
-            'function load(){fetch("/status.json",{cache:"no-store"}).then(function(r){return r.json();}).then(function(d){'
-            'el.textContent="";var parts=[];if(d.total){parts.push("Status board: "+d.up+" of "+d.total+" up");}'
-            'parts.push(d.health&&d.health.length?("Display: "+d.health.join(", ")):"Display: OK");'
-            'if(d.version){parts.push("RackThing "+d.version);}'
-            'link(add(parts.join("  |  ")+"  "),"/status","Open status board",true);'
-            'if(d.latest&&d.repo){link(add("Update available: RackThing "+d.latest+"  ",warn),"https://github.com/"+d.repo+"#install","How to update",true);}'
-            '(d.invalid||[]).forEach(function(b){add("Status Board, Check "+b.n+" is skipped ("+b.reason+"): "+b.text,warn);});'
-            '}).catch(function(){});}'
-            'load();setInterval(load,10000);})();</script>'
-            '<script>(function(){function init(){'
-            'var hp=document.querySelector(\'select[name="home_page"]\'),hu=document.querySelector(\'input[name="url"]\');'
-            'if(!hp||!hu){return;}'
-            'function sync(){var off=hp.value==="status";hu.readOnly=off;hu.style.opacity=off?"0.45":"";'
-            'hu.title=off?"Not used while Home page is the status board":"";}'
-            'hp.addEventListener("change",sync);sync();}'
-            'if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",init);}else{init();}})();</script>'
-            '<script>(function(){'
-            'var HA=["Home Assistant","Knob","Home Assistant Buttons"];'
-            'var box=document.getElementById("crm_ha_toggle");'
-            'function apply(show){'
-            'var btns=document.querySelectorAll(".tab_button");var moved=false;'
-            'btns.forEach(function(b){if(HA.indexOf(b.textContent.trim())<0){return;}'
-            'b.style.display=show?"":"none";'
-            'if(!show&&b.getAttribute("tab_state")==="active"){moved=true;}});'
-            'if(moved&&btns.length){btns[0].click();}}'
-            'var saved=null;try{saved=window.localStorage.getItem("crm_show_ha");}catch(e){}'
-            'if(saved!==null){box.checked=(saved==="1");}'
-            'apply(box.checked);'
-            'box.addEventListener("change",function(){'
-            'try{window.localStorage.setItem("crm_show_ha",box.checked?"1":"0");}catch(e){}'
-            'apply(box.checked);});'
-            '})();</script>'
-        )
-        anchor = '<div class="config_editor_tab_content">'
-        if anchor in configform:
-            return configform.replace(anchor, toggle + anchor, 1)
-        return toggle + configform
-'''
-
-
-THEME_CSS = '''
-
-CRM_THEME_CSS = \"\"\"
-/* RackThing themes: dark (default) and light */
+PAGE_CSS = r'''/* RackThing config page: dark (default) and light */
 :root {
-  --crm-bg: #0e1319; --crm-panel: #161d26; --crm-panel2: #1d2631; --crm-border: #2b3746;
-  --crm-text: #e3e9ef; --crm-muted: #8d9aa8; --crm-accent: #3fb68b; --crm-accent-dark: #0b1a14;
+  --bg: #0e1319; --bar: #121921; --card: #161d26; --raise: #1d2631; --field: #0e1319; --seg: #2b3746;
+  --line: #2b3746; --line2: #222c38; --text: #e3e9ef; --muted: #8d9aa8; --soft: #a9b5c2;
+  --accent: #3fb68b; --on-accent: #0b1a14; --ring: rgba(63, 182, 139, .28);
+  --ok: #8fdcbc; --ok-bg: #13241d; --ok-bd: #24493a;
+  --bad: #f2a3a3; --bad-bg: #2a1517; --bad-bd: #5b2a2e; --bad-dot: #e5534b;
+  --warn: #f0b46a; --warn-bd: #8a6330; --track: #3a4656; --shadow: rgba(0, 0, 0, .35);
   color-scheme: dark;
 }
 html[data-crm-theme="light"] {
-  --crm-bg: #f3f5f8; --crm-panel: #e6eaf0; --crm-panel2: #ffffff; --crm-border: #cfd6df;
-  --crm-text: #1d2430; --crm-muted: #5b6676; --crm-accent: #1f8a63; --crm-accent-dark: #ffffff;
+  --bg: #f3f5f8; --bar: #ffffff; --card: #ffffff; --raise: #eef1f5; --field: #f7f9fb; --seg: #ffffff;
+  --line: #cfd6df; --line2: #e3e7ed; --text: #1d2430; --muted: #5b6676; --soft: #435064;
+  --accent: #1f8a63; --on-accent: #ffffff; --ring: rgba(31, 138, 99, .25);
+  --ok: #17704f; --ok-bg: #e5f5ed; --ok-bd: #a9d9c3;
+  --bad: #b3261e; --bad-bg: #fcecea; --bad-bd: #efb7b3; --bad-dot: #d93a31;
+  --warn: #8a5a00; --warn-bd: #d9a85a; --track: #b9c2ce; --shadow: rgba(20, 30, 40, .12);
   color-scheme: light;
 }
-#crm_theme_row { position: absolute; top: 16px; right: 18px; display: flex; align-items: center; gap: 8px;
-  font-size: 13px; color: var(--crm-muted); z-index: 5; }
-#crm_theme_row .crm_switch { position: relative; display: inline-block; width: 42px; height: 22px; }
-#crm_theme_row .crm_switch input { opacity: 0; width: 0; height: 0; }
-#crm_theme_row .crm_slider { position: absolute; cursor: pointer; inset: 0; background: var(--crm-border); border-radius: 22px; transition: .2s; }
-#crm_theme_row .crm_slider:before { content: ""; position: absolute; height: 16px; width: 16px; left: 3px; top: 3px;
-  background: #fff; border-radius: 50%; transition: .2s; }
-#crm_theme_row input:checked + .crm_slider { background: var(--crm-accent); }
-#crm_theme_row input:checked + .crm_slider:before { transform: translateX(20px); }
-#crm_theme_row label.crm_text { cursor: pointer; }
-body { background: var(--crm-bg); color: var(--crm-text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
-h1, h2, h3 { color: var(--crm-text); font-weight: 600; }
-h1#device_name { font-size: 20px; margin: 14px 0 0 14px; }
-h2 { font-size: 17px; margin: 22px 0 10px 0; padding-bottom: 6px; border-bottom: 1px solid var(--crm-border); }
-h3 { color: var(--crm-muted); font-size: 12px; text-transform: uppercase; letter-spacing: .07em; }
-.float-child[id="body_navbar"] { padding: 0 12px; box-sizing: border-box; }
-.nav_button { height: auto; padding: 9px 0; margin-bottom: -10px; background: var(--crm-panel); border: 1px solid var(--crm-border);
-  border-radius: 8px; color: var(--crm-text); transition: border-color .15s, background .15s; }
-.nav_button:hover { background: var(--crm-panel2); border-color: var(--crm-accent); }
-.tab_buttons_group { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 10px; }
-.tab_button { width: auto; min-width: 92px; height: 38px; padding: 0 16px; white-space: nowrap; font-size: 15px !important;
-  border: 1px solid var(--crm-border); border-bottom: none; border-radius: 8px 8px 0 0;
-  background: var(--crm-panel) !important; color: var(--crm-muted) !important; }
-.tab_button:hover { color: var(--crm-text) !important; }
-.tab_button[tab_state="active"] { background: var(--crm-panel2) !important; color: var(--crm-text) !important; box-shadow: inset 0 2px 0 var(--crm-accent); }
-.config_editor_tab_content { background: var(--crm-panel2); color: var(--crm-text); border: 1px solid var(--crm-border);
-  border-radius: 0 8px 8px 8px; top: 0; margin: 0; padding: 16px; box-shadow: none; }
-.config_cat_description { color: var(--crm-muted); font-size: 14px; font-style: normal; margin-bottom: 10px; }
-.input_label { color: var(--crm-text); font-size: 14px; }
-.config_editor_widget_group td { padding: 3px 4px; }
-input[type="text"].config_editor_input_field, input[type="url"].config_editor_input_field,
-input[type="number"].config_editor_input_field, select.config_editor_input_field {
-  background: var(--crm-bg); color: var(--crm-text); border: 1px solid var(--crm-border); border-radius: 6px;
-  padding: 6px 8px; box-sizing: border-box; font-size: 14px; }
-input.config_editor_input_field:focus, select.config_editor_input_field:focus { outline: none; border-color: var(--crm-accent); }
-input[type="range"], input[type="checkbox"], input[type="radio"] { accent-color: var(--crm-accent); }
-.device_button, .maint_button, input[type="submit"].config_editor_input_field {
-  background: var(--crm-panel); color: var(--crm-text); border: 1px solid var(--crm-border); border-radius: 8px;
-  font-size: 14px; cursor: pointer; transition: border-color .15s, background .15s; }
-.device_button:hover, .maint_button:hover { border-color: var(--crm-accent); background: var(--crm-panel2); }
-.device_button { width: 86px; height: 32px; margin: 0 4px 6px 0; }
-.maint_button { margin: 0 6px 6px 0; }
-input[type="submit"].config_editor_input_field { background: var(--crm-accent); border-color: var(--crm-accent);
-  color: var(--crm-accent-dark); font-weight: 600; }
-input[type="submit"].config_editor_input_field:hover { filter: brightness(1.1); }
-#vnc_client_screen { border: 1px solid var(--crm-border); border-radius: 8px; background: #000; overflow: hidden; }
-#config_status_label, #version_label { color: var(--crm-muted); font-size: 13px; }
-.log_content { background: #0b1016; border: 1px solid var(--crm-border); border-radius: 8px; padding: 10px 12px; box-sizing: border-box; }
-#page_overlay { background: #090d12; }
-#crm_ha_row label { color: var(--crm-text); font-size: 14px; }
-\"\"\"
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  min-height: 100vh; display: flex; flex-direction: column; }
+a { color: var(--accent); }
+[hidden] { display: none !important; }
+button, input, select { font: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#device_name, #config_status_label { display: none; }
+
+/* top bar */
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 28px; background: var(--bar);
+  border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 700; font-size: 17px; }
+.brand b span { color: var(--accent); }
+.host { color: var(--muted); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 14px; border: 1px solid var(--line);
+  background: var(--card); color: var(--soft); font-size: 13px; text-decoration: none; white-space: nowrap; }
+.chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.chip.ok { background: var(--ok-bg); border-color: var(--ok-bd); color: var(--ok); }
+.chip.ok i { background: var(--accent); }
+.chip.bad { background: var(--bad-bg); border-color: var(--bad-bd); color: var(--bad); }
+.chip.bad i { background: var(--bad-dot); }
+.chip.warn { border-color: var(--warn-bd); color: var(--warn); }
+.chip.warn i { background: var(--warn); }
+.grow { flex: 1; }
+.toplink { color: var(--soft); text-decoration: none; }
+.toplink:hover { color: var(--text); }
+
+/* buttons */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--raise); color: var(--text); cursor: pointer; text-decoration: none; white-space: nowrap; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 650; }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.danger { background: var(--bad-bg); border-color: var(--bad-bd); color: var(--bad); }
+.btn.danger:hover { border-color: var(--bad-dot); }
+.btn.ghost { background: transparent; }
+
+/* layout */
+.wrap { flex: 1; width: 100%; max-width: 1400px; margin: 0 auto; padding: 24px 28px 32px; }
+.layout { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.side { flex: 1 1 380px; max-width: 520px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.settings { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+.card h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.ch { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.hint { color: var(--muted); font-size: 12px; }
+.desc { margin: 6px 0 6px; color: var(--muted); font-size: 13px; }
+.desc code, .help code { color: var(--soft); }
+h1.title { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
+
+/* tabs */
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 11px;
+  width: fit-content; max-width: 100%; }
+.tabs button { border: none; background: transparent; color: var(--soft); padding: 8px 14px; border-radius: 8px; cursor: pointer; }
+.tabs button:hover { color: var(--text); background: var(--raise); }
+.tabs button[aria-selected="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+.tabs .off { font-size: 11px; margin-left: 4px; opacity: .85; }
+.panel { display: flex; flex-direction: column; gap: 16px; }
+
+/* one setting */
+.row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 13px 0;
+  border-bottom: 1px solid var(--line2); }
+.row:last-child { border-bottom: none; padding-bottom: 2px; }
+.rl { min-width: 0; flex: 1 1 240px; }
+.rt { font-weight: 550; display: block; }
+.help { color: var(--muted); font-size: 13px; margin-top: 3px; }
+.rc { flex: 0 1 auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
+.row.wide .rl { flex-basis: 100%; }
+.row.wide .rc { flex: 1 1 100%; justify-content: stretch; }
+.row.wide .rc > input, .row.wide .rc > .secret { flex: 1; width: 100%; }
+.row.off .rl, .row.off .rc, .wheel.off { opacity: .62; }
+input.txt, select.sel, .num input, input.time, .secret input {
+  background: var(--field); color: var(--text); border: 1px solid var(--line); border-radius: 8px; height: 36px; padding: 0 10px; min-width: 0; }
+input.txt:focus, select.sel:focus, .num input:focus, input.time:focus, .secret input:focus, .stepper:focus-within {
+  outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--ring); }
+input:invalid { border-color: var(--warn-bd); }
+input::placeholder { color: var(--muted); opacity: .8; }
+.num { display: flex; align-items: center; gap: 8px; }
+.num input { width: 84px; text-align: right; }
+.unit { color: var(--muted); }
+input.time { width: 80px; text-align: center; }
+.secret { display: flex; gap: 8px; }
+.secret input { flex: 1; }
+
+/* switch */
+.sw { position: relative; display: inline-block; width: 44px; height: 24px; flex: none; }
+.sw input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+.sw span { position: absolute; inset: 0; border-radius: 12px; background: var(--track); transition: background .15s; }
+.sw span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.sw input:checked + span { background: var(--accent); }
+.sw input:checked + span::after { transform: translateX(20px); }
+.sw input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* segmented choice */
+.seg { display: inline-flex; flex-wrap: wrap; padding: 3px; border-radius: 9px; background: var(--field); border: 1px solid var(--line); }
+.seg label { position: relative; }
+.seg input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
+.seg span { display: block; padding: 6px 12px; border-radius: 7px; color: var(--soft); font-size: 13px; white-space: nowrap; }
+.seg label:hover span { color: var(--text); }
+.seg input:checked + span { background: var(--seg); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px var(--shadow); }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* big choice cards */
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; width: 100%; }
+.choice { position: relative; display: block; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); cursor: pointer; }
+.choice input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.choice .ct { display: block; font-weight: 600; }
+.choice .cd { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.choice:has(input:checked) { border: 2px solid var(--accent); background: var(--ok-bg); padding: 11px 13px; }
+.choice:has(input:checked) .cd { color: var(--ok); }
+.choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* slider, stepper */
+.slide { display: flex; align-items: center; gap: 12px; }
+.slide input[type="range"] { width: 220px; max-width: 100%; accent-color: var(--accent); }
+.slide output { min-width: 64px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stepper { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.stepper button { width: 34px; height: 34px; border: none; background: var(--raise); color: var(--text); font-size: 16px; cursor: pointer; }
+.stepper button:hover { color: var(--accent); }
+.stepper input { width: 44px; height: 34px; border: none; background: transparent; color: var(--text); text-align: center; font-weight: 600;
+  -moz-appearance: textfield; appearance: textfield; }
+.stepper input::-webkit-inner-spin-button, .stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.stepper input:focus { outline: none; }
+
+/* kiosk sites */
+.siterow .rl { flex: 0 0 200px; display: flex; align-items: center; gap: 12px; }
+.siterow .rc { flex: 1 1 280px; justify-content: flex-start; }
+.siterow .rc > input { flex: 1; width: 100%; }
+.glyph { flex: none; }
+.wheel { padding: 12px 14px; border-radius: 10px; background: var(--field); border: 1px solid var(--line2); margin: 10px 0 4px; }
+.wheel .wl { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill { padding: 5px 10px; border-radius: 16px; background: var(--raise); border: 1px solid var(--line); font-size: 13px; }
+.pill b { color: var(--accent); margin-right: 4px; }
+.pill.extra { border-style: dashed; }
+.pill .x { color: var(--muted); }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; width: 100%; }
+.grid2 input { width: 100%; }
+
+/* status checks */
+.chead, .crow { display: grid; grid-template-columns: 22px minmax(100px, 1fr) minmax(160px, 2fr) 64px minmax(110px, 150px) 34px;
+  gap: 8px 10px; align-items: center; }
+.chead { color: var(--muted); font-size: 12px; padding: 12px 0 6px; border-bottom: 1px solid var(--line2); margin-bottom: 4px; }
+.crow { padding: 5px 0; }
+.crow input.txt { width: 100%; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--track); justify-self: center; }
+.dot.up { background: var(--accent); }
+.dot.down { background: var(--bad-dot); }
+.dot.bad { background: var(--warn); }
+.ckind { justify-self: start; font-size: 12px; padding: 3px 8px; border-radius: 6px; background: var(--raise); border: 1px solid var(--line); color: var(--soft); }
+.cres { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cres.up { color: var(--ok); }
+.cres.down { color: var(--bad); }
+.cres.bad { color: var(--warn); }
+.cdel { width: 34px; height: 34px; border: none; border-radius: 8px; background: transparent; color: var(--muted); font-size: 18px; cursor: pointer; }
+.cdel:hover { background: var(--raise); color: var(--text); }
+.cprob { grid-column: 2 / -1; color: var(--warn); font-size: 13px; margin-top: -2px; }
+.crow.bad .caddr { border-color: var(--warn-bd); }
+.add { margin-top: 12px; width: 100%; height: 40px; border-radius: 9px; border: 1px dashed var(--line); background: transparent; color: var(--soft); cursor: pointer; }
+.add:hover:not(:disabled) { border-color: var(--accent); color: var(--text); }
+.add:disabled { cursor: default; opacity: .7; }
+
+/* the Car Thing */
+.device { position: relative; width: 100%; max-width: 560px; aspect-ratio: 440 / 250; margin: 6px auto 0; }
+.device > * { position: absolute; }
+.dbody { left: 2.273%; top: 9.6%; width: 90.909%; height: 85.2%; border-radius: 14px; background: linear-gradient(#343c46, #232930); border: 2px solid #47515d; }
+.dscreen { left: 5.682%; top: 16.8%; width: 69.091%; height: 72%; border-radius: 6px; background: #000; overflow: hidden; }
+.dv { border: none; padding: 0; margin: 0; background: none; cursor: pointer; }
+.dv.key { top: 0; height: 10.4%; width: 7.045%; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  color: var(--muted); font-size: 11px; line-height: 1; }
+.dv.key::after { content: ""; width: 100%; height: 36%; border-radius: 3px; background: #4a5562; }
+.dv.key:hover::after, .dv.key:focus-visible::after { background: var(--accent); }
+.dv.k1 { left: 11.136%; } .dv.k2 { left: 28.182%; } .dv.k3 { left: 45.227%; } .dv.k4 { left: 62.273%; }
+.dv.k5 { left: 75%; width: 5%; }
+.dv.knob { left: 70.682%; top: 17.2%; width: 26.136%; height: 46%; border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #3a434e, #1b2128); border: 2px solid #55606c; box-shadow: 0 0 0 4px rgba(15, 22, 32, .55); }
+.dv.back { left: 79.318%; top: 71.2%; width: 8.864%; height: 15.6%; border-radius: 50%; background: #1f252c; border: 2px solid #55606c; }
+.dv.knob:hover, .dv.back:hover { border-color: var(--accent); }
+.dv:active { filter: brightness(1.4); }
+.pscreen { width: 100%; max-width: 300px; aspect-ratio: 3 / 5; margin: 6px auto 0; border-radius: 10px; background: #000; overflow: hidden; border: 1px solid var(--line); }
+.devkeys { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.reboot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line2); }
+.loglinks { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.loglinks a { padding: 6px 10px; border-radius: 7px; background: var(--raise); border: 1px solid var(--line); color: var(--soft); text-decoration: none; font-size: 13px; }
+.loglinks a:hover, .loglinks a[aria-current="page"] { border-color: var(--accent); color: var(--text); }
+
+/* save bar, toast, footer, overlay */
+.savebar { position: sticky; bottom: 0; z-index: 20; background: var(--bar); border-top: 1px solid var(--line); box-shadow: 0 -8px 24px var(--shadow); }
+.savebar .in { max-width: 1400px; margin: 0 auto; padding: 12px 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.savebar .sdot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
+.savebar .what { color: var(--muted); font-size: 13px; }
+.toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 30; padding: 10px 16px; border-radius: 10px;
+  background: var(--text); color: var(--bg); font-weight: 600; box-shadow: 0 8px 24px var(--shadow); max-width: calc(100vw - 32px); }
+.toast.bad { background: var(--bad-dot); color: #fff; }
+.foot { color: var(--muted); font-size: 12px; text-align: center; padding: 6px 28px 16px; }
+#page_overlay { position: fixed; inset: 0; display: none; z-index: 50; background: rgba(6, 9, 13, .92); }
+#page_overlay_container { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; padding: 24px; width: min(520px, 90vw); }
+#page_overlay_title { color: #fff; font-size: 22px; margin: 0 0 8px; }
+#page_overlay_text { color: #c9d3dd; }
+
+/* logs and devtools pages */
+.loghead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.loghead .loglinks { margin-top: 0; }
+.loghead .toplink { font-size: 13px; display: inline-block; margin-bottom: 2px; }
+.log_content { height: calc(100vh - 230px); min-height: 300px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  background: #0b1016; color: #e3e9ef; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+  font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+#browser_devtools { height: calc(100vh - 200px); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+#browser_devtools iframe { width: 100%; height: 100%; border: 0; }
+
+/* phones */
+@media (max-width: 680px) {
+  .top { padding: 10px 14px; }
+  .wrap { padding: 16px 12px 24px; }
+  .card { padding: 16px 14px; }
+  .savebar .in { padding: 10px 14px; }
+  .rc { justify-content: flex-start; }
+  .slide input[type="range"] { width: 160px; }
+  .siterow .rl { flex-basis: 100%; }
+  .chead { display: none; }
+  .crow { grid-template-columns: 22px minmax(0, 1fr) auto 34px; grid-template-areas: "dot name name del" ". addr addr addr" ". kind res res" ". prob prob prob";
+    border-bottom: 1px solid var(--line2); padding: 8px 0; }
+  .crow .dot { grid-area: dot; } .crow .cname { grid-area: name; } .crow .caddr { grid-area: addr; } .crow .ckind { grid-area: kind; }
+  .crow .cres { grid-area: res; } .crow .cdel { grid-area: del; } .crow .cprob { grid-area: prob; }
+  .grid2 { grid-template-columns: minmax(0, 1fr); }
+  .toast { bottom: 110px; }
+}
+'''
+
+PAGE_JS = r'''(function () {
+  'use strict';
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  var root = document.documentElement;
+  var store = {
+    get: function (k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { window.localStorage.setItem(k, v); } catch (e) { /* private mode */ } }
+  };
+  var session = {
+    get: function (k) { try { return window.sessionStorage.getItem(k); } catch (e) { return null; } },
+    set: function (k, v) { try { window.sessionStorage.setItem(k, v); } catch (e) { /* private mode */ } }
+  };
+
+  // ---- top bar ----
+  var themeBtn = $('#crm_theme_btn');
+  function themeLabel() {
+    var t = root.getAttribute('data-crm-theme') === 'light' ? 'light' : 'dark';
+    themeBtn.textContent = t === 'light' ? 'Dark' : 'Light';
+    themeBtn.setAttribute('aria-label', 'Switch to ' + (t === 'light' ? 'dark' : 'light') + ' mode');
+  }
+  if (themeBtn) {
+    themeLabel();
+    themeBtn.addEventListener('click', function () {
+      var t = root.getAttribute('data-crm-theme') === 'light' ? 'dark' : 'light';
+      root.setAttribute('data-crm-theme', t);
+      store.set('crm_theme', t);
+      themeLabel();
+    });
+  }
+  var host = $('#crm_host');
+  if (host) { host.textContent = '\u00b7 ' + window.location.hostname; }
+  var hostLink = $('#crm_host_link');
+  if (hostLink) { hostLink.href = window.location.protocol + '//' + window.location.hostname + ':9090/'; }
+  var ver = $('#version_label');
+  if (ver && typeof VERSION !== 'undefined') { ver.textContent = 'Kiosk ' + VERSION; }
+
+  var toastTimer = null;
+  function toast(text, bad) {
+    var el = $('#crm_toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'crm_toast';
+      el.setAttribute('role', 'status');
+      document.body.appendChild(el);
+    }
+    el.className = 'toast' + (bad ? ' bad' : '');
+    el.textContent = text;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.hidden = true; }, 4000);
+  }
+
+  // ---- status chips (every page) and check results (config page) ----
+  var chips = $('#crm_chips');
+  var lastStatus = null;
+  function chip(kind, text, href) {
+    var el = document.createElement(href ? 'a' : 'span');
+    el.className = 'chip' + (kind ? ' ' + kind : '');
+    if (href) { el.href = href; el.target = '_blank'; el.rel = 'noopener'; }
+    var dot = document.createElement('i');
+    el.appendChild(dot);
+    el.appendChild(document.createTextNode(text));
+    return el;
+  }
+  function drawChips(d) {
+    if (!chips) { return; }
+    chips.textContent = '';
+    var checks = d.checks || [];
+    var down = checks.filter(function (c) { return c.state === 'down'; });
+    if (!d.total) {
+      chips.appendChild(chip('', 'No checks yet'));
+    } else if (down.length) {
+      var names = down[0].name + (down.length > 1 ? ' and ' + (down.length - 1) + ' more' : '');
+      chips.appendChild(chip('bad', d.up + ' of ' + d.total + ' up \u00b7 ' + names + ' down'));
+    } else {
+      chips.appendChild(chip(d.up === d.total ? 'ok' : '', d.up + ' of ' + d.total + ' up'));
+    }
+    var health = d.health || [];
+    chips.appendChild(health.length ? chip('warn', health.join(' \u00b7 ')) : chip('ok', 'Display OK'));
+    if (d.latest && d.repo) {
+      chips.appendChild(chip('warn', 'Update: v' + d.latest, 'https://github.com/' + d.repo + '#install'));
+    } else if (d.version) {
+      chips.appendChild(chip('', 'v' + d.version));
+    }
+  }
+  function loadStatus() {
+    if (!window.fetch) { return; }
+    fetch('/status.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+      lastStatus = d;
+      drawChips(d);
+      drawResults();
+    }).catch(function () { /* the kiosk is restarting */ });
+  }
+  loadStatus();
+  setInterval(loadStatus, 10000);
+
+  // ---- device actions ----
+  $$('[data-maint]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var ask = btn.getAttribute('data-confirm');
+      if (ask && !window.confirm(ask)) { return; }
+      leaving = true;
+      maint_action(btn.getAttribute('data-maint'));
+    });
+  });
+  $$('[data-reload]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      fetch('/maintenance?action=' + encodeURIComponent('Reload Page'), { cache: 'no-store' }).then(function (r) {
+        toast(r.ok ? 'Reloading the page on the Car Thing' : 'Couldn\u2019t reload the page', !r.ok);
+      }).catch(function () { toast('Couldn\u2019t reach the Car Thing', true); });
+    });
+  });
+
+  // ---- settings form ----
+  var form = $('#crm_form');
+  var leaving = false;
+  if (!form) { return; }
+
+  // tabs
+  var tabButtons = $$('.tabs [role="tab"]');
+  function showTab(id) {
+    var found = false;
+    tabButtons.forEach(function (b) {
+      var on = b.getAttribute('data-tab') === id;
+      found = found || on;
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
+    });
+    if (!found) { return false; }
+    $$('.panel', form).forEach(function (p) { p.hidden = p.getAttribute('data-tab') !== id; });
+    session.set('crm_tab', id);
+    return true;
+  }
+  tabButtons.forEach(function (b, i) {
+    b.addEventListener('click', function () { showTab(b.getAttribute('data-tab')); });
+    b.addEventListener('keydown', function (ev) {
+      var step = ev.key === 'ArrowRight' ? 1 : ev.key === 'ArrowLeft' ? -1 : 0;
+      if (!step) { return; }
+      var next = tabButtons[(i + step + tabButtons.length) % tabButtons.length];
+      showTab(next.getAttribute('data-tab'));
+      next.focus();
+      ev.preventDefault();
+    });
+  });
+  var wanted = (window.location.hash || '').replace('#', '') || session.get('crm_tab');
+  if (!wanted || !showTab(wanted)) { showTab(tabButtons.length ? tabButtons[0].getAttribute('data-tab') : ''); }
+
+  // a field's current value, by name
+  function valueOf(name) {
+    var els = form.elements[name];
+    if (!els) { return null; }
+    if (els.length !== undefined && !els.tagName) {
+      for (var i = 0; i < els.length; i++) { if (els[i].checked) { return els[i].value; } }
+      return '';
+    }
+    if (els.type === 'checkbox') { return els.checked ? 'on' : ''; }
+    return els.value;
+  }
+
+  // dim settings that only apply in another mode
+  function syncDeps() {
+    $$('[data-dep]').forEach(function (el) {
+      var dep = el.getAttribute('data-dep');
+      var m = dep.match(/^([\w]+)(!=|=)?(.*)$/);
+      if (!m) { return; }
+      var v = valueOf(m[1]);
+      var on;
+      if (!m[2]) { on = v === 'on'; } else {
+        var hit = m[3].split('|').indexOf(v) >= 0;
+        on = m[2] === '=' ? hit : !hit;
+      }
+      el.classList.toggle('off', !on);
+    });
+  }
+
+  // slider readouts
+  function fmt(input) {
+    var v = parseFloat(input.value);
+    var kind = input.getAttribute('data-fmt');
+    if (kind === 'pct') { return v <= 0 ? 'Off' : Math.round(v / 255 * 100) + '%'; }
+    if (kind === 'x') { return v.toFixed(1) + '\u00d7'; }
+    return String(v) + (input.getAttribute('data-unit') ? ' ' + input.getAttribute('data-unit') : '');
+  }
+  function syncOutputs() {
+    $$('input[type="range"][data-fmt]', form).forEach(function (input) {
+      var out = input.parentNode.querySelector('output');
+      if (out) { out.textContent = fmt(input); }
+    });
+  }
+  $$('.stepper', form).forEach(function (box) {
+    var input = box.querySelector('input');
+    $$('button', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (b.getAttribute('data-step') === '1') { input.stepUp(); } else { input.stepDown(); }
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    });
+  });
+  $$('.reveal', form).forEach(function (b) {
+    b.addEventListener('click', function () {
+      var input = document.getElementById(b.getAttribute('aria-controls'));
+      var show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      b.textContent = show ? 'Hide' : 'Show';
+    });
+  });
+
+  // ---- status checks ----
+  var checkBox = $('#crm_checks');
+  var addBtn = $('#crm_add_check');
+  function checkKind(addr) {
+    if (/^https?:\/\//i.test(addr)) { return 'Web'; }
+    if (/^\[.+\]:\d+$/.test(addr) || (addr.split(':').length === 2)) { return 'Port'; }
+    return 'Ping';
+  }
+  function checkProblem(name, addr) {
+    if (!addr) { return name ? 'Add an address, or remove the check' : ''; }
+    if (/^https?:\/\//i.test(addr)) { return /\s/.test(addr) ? 'No spaces in the address' : ''; }
+    var guess = addr.match(/^(https?)\/\/?(.+)$/i) || addr.match(/^(https?):\/?([^/].*)$/i);
+    if (guess) { return 'The address needs ' + guess[1].toLowerCase() + '://. Did you mean ' + guess[1].toLowerCase() + '://' + guess[2] + '?'; }
+    if (/\s/.test(addr)) { return 'No spaces in the address'; }
+    var host = addr, port = null, m = addr.match(/^\[(.+)\]:(.*)$/);
+    if (m) { host = m[1]; port = m[2]; } else if (addr.split(':').length === 2) { host = addr.split(':')[0]; port = addr.split(':')[1]; }
+    if (port !== null && !(/^\d+$/.test(port) && +port > 0 && +port < 65536)) { return 'The port must be a number from 1 to 65535'; }
+    host = host.replace(/^\[|\]$/g, '');
+    if (!host || host.charAt(0) === '-' || !/^[A-Za-z0-9.\-_:]+$/.test(host)) { return 'Use an IP address, a hostname, host:port, or an http:// or https:// address'; }
+    return '';
+  }
+  function composeRow(row, write) {
+    var nameBox = row.querySelector('.cname'), addrBox = row.querySelector('.caddr');
+    var name = nameBox.value.replace(/=/g, '').trim();
+    var addr = addrBox.value.trim();
+    var hidden = row.querySelector('input[name]');
+    var edited = nameBox.value !== nameBox.defaultValue || addrBox.value !== addrBox.defaultValue;
+    if (write) {
+      // an untouched row keeps its saved text exactly, so it never counts as a change
+      hidden.value = edited ? (addr ? (name ? name + ' = ' + addr : addr) : (name ? name + ' =' : '')) : hidden.defaultValue;
+    }
+    var problem = checkProblem(name, addr);
+    var prob = row.querySelector('.cprob');
+    prob.textContent = problem ? (name || 'This check') + ' is skipped: ' + problem : '';
+    prob.hidden = !problem;
+    row.classList.toggle('bad', !!problem);
+    row.querySelector('.ckind').textContent = !addr ? '\u2014' : problem ? '?' : checkKind(addr);
+  }
+  function drawResults() {
+    if (!checkBox) { return; }
+    var byN = {};
+    ((lastStatus && lastStatus.checks) || []).forEach(function (c) { if (c.n) { byN[c.n] = c; } });
+    $$('.crow', checkBox).forEach(function (row) {
+      var hidden = row.querySelector('input[name]');
+      var res = row.querySelector('.cres'), dot = row.querySelector('.dot');
+      var state = '', text = '';
+      if (row.classList.contains('bad')) { state = 'bad'; text = 'Skipped'; }
+      else if (!hidden.value.trim()) { text = ''; }
+      else if (hidden.value !== hidden.defaultValue) { text = 'Not saved yet'; }
+      else if (byN[row.getAttribute('data-n')]) {
+        var c = byN[row.getAttribute('data-n')];
+        state = c.state === 'pending' ? '' : c.state;
+        text = c.state === 'down' && c.for_s >= 60 ? c.detail + ' \u00b7 ' + Math.round(c.for_s / 60) + ' min' : c.detail;
+      } else if (lastStatus) { text = 'Checking\u2026'; }
+      res.className = 'cres' + (state ? ' ' + state : '');
+      res.textContent = text;
+      res.title = text;
+      dot.className = 'dot' + (state ? ' ' + state : '');
+    });
+  }
+  function syncCheckRows(fromValues) {
+    if (!checkBox) { return; }
+    var rows = $$('.crow', checkBox);
+    if (fromValues) {
+      rows.forEach(function (row) { row.hidden = !row.querySelector('input[name]').value.trim(); });
+      if (!rows.some(function (r) { return !r.hidden; }) && rows.length) { rows[0].hidden = false; }
+    }
+    rows.forEach(function (row) { composeRow(row, false); });
+    var used = rows.filter(function (r) { return r.querySelector('input[name]').value.trim(); }).length;
+    var count = $('#crm_check_count');
+    if (count) { count.textContent = used + ' of ' + rows.length + ' used'; }
+    var free = rows.filter(function (r) { return r.hidden; }).length;
+    if (addBtn) {
+      addBtn.disabled = !free;
+      addBtn.textContent = free ? '+ Add check' : 'All ' + rows.length + ' checks used';
+    }
+    drawResults();
+  }
+  if (checkBox) {
+    checkBox.addEventListener('input', function (ev) {
+      var row = ev.target.closest('.crow');
+      if (row) { composeRow(row, true); }
+    });
+    checkBox.addEventListener('click', function (ev) {
+      var del = ev.target.closest('.cdel');
+      if (!del) { return; }
+      var row = del.closest('.crow');
+      row.querySelector('.cname').value = '';
+      row.querySelector('.caddr').value = '';
+      composeRow(row, true);
+      row.querySelector('input[name]').value = '';
+      var visible = $$('.crow', checkBox).filter(function (r) { return !r.hidden; });
+      if (visible.length > 1) { row.hidden = true; }
+      changed();
+    });
+  }
+  if (addBtn) {
+    addBtn.addEventListener('click', function () {
+      var row = $$('.crow', checkBox).filter(function (r) { return r.hidden; })[0];
+      if (!row) { return; }
+      row.hidden = false;
+      row.querySelector('.cname').focus();
+      changed();
+    });
+  }
+
+  // ---- knob wheel preview ----
+  var wheel = $('#crm_wheel');
+  function siteLabel(url) {
+    if (url === 'status') { return 'Status board'; }
+    var m = url.match(/^[a-z]+:\/\/([^/:?#]+)/i);
+    return m ? m[1] : url;
+  }
+  function syncWheel() {
+    if (!wheel) { return; }
+    var home = valueOf('home_page') === 'url' ? (valueOf('url') || '').trim() : 'status';
+    var norm = function (u) { return u.replace(/\/+$/, '').toLowerCase(); };
+    var seen = {}, items = [];
+    seen[norm(home)] = true;
+    [1, 2, 3, 4].forEach(function (n) { items.push({ url: (valueOf('site_button_' + n) || '').trim(), n: n }); });
+    [1, 2, 3, 4].forEach(function (n) { items.push({ url: (valueOf('wheel_site_' + n) || '').trim(), n: 0 }); });
+    wheel.textContent = '';
+    var shown = 0;
+    items.forEach(function (it) {
+      if (!it.url || seen[norm(it.url)] || shown >= 8) { return; }
+      seen[norm(it.url)] = true;
+      shown++;
+      var pill = document.createElement('span');
+      pill.className = 'pill' + (it.n ? '' : ' extra');
+      if (it.n) { var b = document.createElement('b'); b.textContent = it.n; pill.appendChild(b); }
+      pill.appendChild(document.createTextNode(siteLabel(it.url)));
+      if (!it.n) { var x = document.createElement('span'); x.className = 'x'; x.textContent = ' \u00b7 wheel only'; pill.appendChild(x); }
+      pill.title = it.url;
+      wheel.appendChild(pill);
+    });
+    if (!shown) {
+      var none = document.createElement('span');
+      none.className = 'hint';
+      none.textContent = 'No sites yet: add some above or below.';
+      wheel.appendChild(none);
+    }
+  }
+
+  // ---- unsaved changes ----
+  function isChanged(el) {
+    if (el.type === 'checkbox' || el.type === 'radio') { return el.checked !== el.defaultChecked; }
+    if (el.tagName === 'SELECT') {
+      return Array.prototype.some.call(el.options, function (o) { return o.selected !== o.defaultSelected; });
+    }
+    return el.value !== el.defaultValue;
+  }
+  function changedFields() {
+    var out = [], seen = {};
+    $$('[name]', form).forEach(function (el) {
+      if (seen[el.name] || !isChanged(el)) { return; }
+      seen[el.name] = true;
+      out.push(el);
+    });
+    return out;
+  }
+  var bar = $('#crm_savebar');
+  function changed() {
+    syncDeps();
+    syncOutputs();
+    syncWheel();
+    var list = changedFields();
+    if (bar) {
+      bar.hidden = !list.length;
+      $('#crm_dirty_count').textContent = list.length === 1 ? '1 unsaved change' : list.length + ' unsaved changes';
+      var groups = [], byTab = {}, total = 0;
+      list.forEach(function (el) {
+        var panel = el.closest('.panel'), item = el.closest('[data-label]');
+        var tab = panel ? panel.getAttribute('data-title') : '';
+        var label = item ? item.getAttribute('data-label') : el.name;
+        if (!byTab[tab]) { byTab[tab] = []; groups.push(tab); }
+        if (byTab[tab].indexOf(label) < 0) { byTab[tab].push(label); total++; }
+      });
+      var shown = 0, parts = [];
+      groups.forEach(function (tab) {
+        var labels = byTab[tab].slice(0, Math.max(0, 4 - shown));
+        shown += labels.length;
+        if (labels.length) { parts.push((tab ? tab + ': ' : '') + labels.join(', ')); }
+      });
+      $('#crm_dirty_what').textContent = parts.join(' \u00b7 ') + (total > shown ? ' and ' + (total - shown) + ' more' : '');
+    }
+    drawResults();
+  }
+  form.addEventListener('input', changed);
+  form.addEventListener('change', changed);
+
+  var discard = $('#crm_discard');
+  if (discard) {
+    discard.addEventListener('click', function () {
+      form.reset();
+      setTimeout(function () {
+        $$('.reveal', form).forEach(function (b) { document.getElementById(b.getAttribute('aria-controls')).type = 'password'; b.textContent = 'Show'; });
+        syncCheckRows(true);
+        changed();
+      }, 0);
+    });
+  }
+
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    if (checkBox) { $$('.crow', checkBox).forEach(function (row) { composeRow(row, true); }); }
+    var bad = $$('[name]', form).filter(function (el) { return el.willValidate && !el.checkValidity(); })[0];
+    if (bad) {
+      var panel = bad.closest('.panel');
+      if (panel) { showTab(panel.getAttribute('data-tab')); }
+      bad.reportValidity();
+      return;
+    }
+    var active = tabButtons.filter(function (b) { return b.getAttribute('aria-selected') === 'true'; })[0];
+    if (active) { session.set('crm_tab', active.getAttribute('data-tab')); }
+    leaving = true;
+    $('#crm_save').disabled = true;
+    $('#crm_save').textContent = 'Saving\u2026';
+    HTMLFormElement.prototype.submit.call(form);
+  });
+  window.addEventListener('beforeunload', function (ev) {
+    if (leaving || !changedFields().length) { return; }
+    ev.preventDefault();
+    ev.returnValue = '';
+  });
+
+  // saved? say so, then tidy the address
+  var result = (window.location.search.match(/[?&]result=([^&]+)/) || [])[1];
+  if (result) {
+    toast(result === 'success' ? 'Settings saved' : 'Save failed: nothing was changed', result !== 'success');
+    if (window.history && window.history.replaceState) { window.history.replaceState(null, '', window.location.pathname); }
+  }
+
+  syncCheckRows(true);
+  changed();
+})();
+'''
+
+PAGE_METHODS = r'''    # #### RackThing config page
+
+    # tabs -> cards -> fields. '@name' entries are drawn by their own helper. Any schema field not placed
+    # here lands in an "Other settings" card, so a save never drops a setting the page didn't draw
+    CRM_TABS = [
+        ('home', 'Home & Browser', [
+            ('Home page', 'What the kiosk starts on, what Button 5 opens, and where it goes back to when nobody has used it for a while. It is left off the knob wheel.',
+             ['home_page', 'url']),
+            ('Browser', '', ['browser_scale', 'browser_cache_mb', 'swap_mb', 'low_memory', 'buttons_to_page', 'show_devtools_link', 'update_check']),
+        ]),
+        ('sites', 'Kiosk Sites', [
+            ('Buttons', 'What each button on top of the Car Thing opens. Use a full address (http:// or https://), or type <code>status</code> for the status board. An empty button runs its Home Assistant scene instead.',
+             ['site_button_1', 'site_button_2', 'site_button_3', 'site_button_4', 'button5_action', 'site_button_5']),
+            ('Knob and back button', '', ['knob_action', '@wheel', '@wheel_sites', 'esc_action']),
+            ('Going home', '', ['home_return_minutes']),
+        ]),
+        ('status', 'Status Board', [
+            ('Checks', 'Each check is a tile on the status board. Type an IP address or hostname to ping it, add <code>:port</code> to test a port, or a full <code>http://</code> address to load a page.',
+             ['@checks']),
+            ('Alerts and timing', '', ['alert_banner', 'alert_after', 'alert_wake_night', 'health_warnings', 'status_interval']),
+        ]),
+        ('screen', 'Screen', [
+            ('Screen', '', ['screen_brightness', 'screen_rotate', 'screen_sleep_allow', 'screen_sleep_time']),
+            ('Night schedule', 'Dims the screen or turns the backlight off overnight. Any button brightens it again for 2 minutes.',
+             ['night_mode', '@night_times', 'night_brightness']),
+            ('This config page', '', ['viewer_orientation', 'ui_theme']),
+        ]),
+        ('vnc', 'VNC', [
+            ('VNC server', 'The live screen on this page comes from the Car Thing\'s VNC server.', ['vnc_password']),
+        ]),
+        ('ha', 'Home Assistant', [
+            ('Connection', 'Optional. With a token set, the knob controls the light below and empty buttons run the scenes below.', ['ha_server', 'ha_token']),
+            ('Knob', '', ['room_light', 'level_increment', 'esc_scene']),
+            ('Buttons', 'Used by a button that has no site on the Kiosk Sites tab.', ['room_scene_1', 'room_scene_2', 'room_scene_3', 'room_scene_4', 'room_scene_5']),
+        ]),
+    ]
+    # label, help (None keeps the schema tooltip as help)
+    CRM_TEXT = {
+        'home_page': ('Home page', ''),
+        'url': ('Home page address', 'Used when the home page is "A web address"'),
+        'browser_scale': ('Browser scale', 'Zoom for every page. Below 0.5 pages draw badly.'),
+        'browser_cache_mb': ('Browser cache', 'Disk cache, so switching between your sites doesn\'t download everything again. Takes effect after Restart kiosk.'),
+        'swap_mb': ('Compressed swap in RAM', 'zram: memory the system can squeeze to about a third of its size. Takes effect after a reboot.'),
+        'low_memory': ('Low memory mode', 'For the Car Thing\'s 490 MB: Chromium doesn\'t keep the previous site in memory. Takes effect after Restart kiosk.'),
+        'buttons_to_page': ('Also send buttons to the page', 'Off: the buttons and knob only control the kiosk. On: the page gets them as key presses too. Takes effect after Restart kiosk.'),
+        'show_devtools_link': ('Show the Browser DevTools link', 'Adds a DevTools page under Logs. Needs the host installed with --keep-devtools.'),
+        'update_check': ('Check for RackThing updates', 'Twice a day, asks GitHub for the newest release and shows a note at the top. Nothing about your setup is sent.'),
+        'site_button_1': ('Button 1', 'Top edge, far left'),
+        'site_button_2': ('Button 2', 'Top edge, second'),
+        'site_button_3': ('Button 3', 'Top edge, third'),
+        'site_button_4': ('Button 4', 'Top edge, fourth'),
+        'button5_action': ('Button 5', 'Top edge, by the knob'),
+        'site_button_5': ('Button 5 site', 'Used when Button 5 is set to "A site"'),
+        'knob_action': ('Turning the knob', 'Turn to show the wheel of sites, press to open one. Ignored while Home Assistant is set up (the knob controls its light).'),
+        'esc_action': ('Back button', 'Next to the knob. It also closes the wheel and dismisses an alert.'),
+        'home_return_minutes': ('Return to the home page after', 'When nobody has used the Car Thing for this long. 0 means never.'),
+        'alert_banner': ('Alert banner', 'Red banner on the Car Thing when a check fails. The back button dismisses it.'),
+        'alert_after': ('Alert after', 'Failed checks in a row before the banner shows, so one dropped ping doesn\'t alert.'),
+        'alert_wake_night': ('Alerts wake the screen at night', 'During the night schedule, an alert brings the screen back to normal brightness.'),
+        'health_warnings': ('Display health warnings', 'Warn on screen when the Car Thing runs low on memory, and reload a page that stops responding.'),
+        'status_interval': ('Check every', 'How often each check runs, 15 to 300 seconds.'),
+        'screen_brightness': ('Brightness', '0% turns the backlight off.'),
+        'screen_rotate': ('Rotation', 'Clockwise gives a landscape picture in the rack mount.'),
+        'screen_sleep_allow': ('Let the screen sleep', 'Off keeps it on all the time, which suits a rack display.'),
+        'screen_sleep_time': ('Sleep after', 'Used when "Let the screen sleep" is on.'),
+        'night_mode': ('At night', ''),
+        'night_brightness': ('Night brightness', 'Used with Dim.'),
+        'viewer_orientation': ('Live screen shape', 'Auto follows Rotation.'),
+        'ui_theme': ('Default theme', 'The Light/Dark button at the top changes it just for your browser.'),
+        'vnc_password': ('VNC password', 'Change it if other people can reach your network.'),
+        'ha_server': ('Address', 'Including the port, like http://homeassistant.lan:8123'),
+        'ha_token': ('Long-lived access token', 'From your Home Assistant profile, under Security.'),
+        'room_light': ('Light', 'The light entity the knob dims, like light.office'),
+        'level_increment': ('Step per click', 'How much each knob click changes the brightness.'),
+        'esc_scene': ('Back button scene', 'Scene, automation or script, used when the back button is set to "Home Assistant scene".'),
+        'room_scene_1': ('Button 1', ''), 'room_scene_2': ('Button 2', ''), 'room_scene_3': ('Button 3', ''),
+        'room_scene_4': ('Button 4', ''), 'room_scene_5': ('Button 5', ''),
+    }
+    CRM_CHOICES = {
+        'home_page': {'status': ('Status board', 'The built-in board of your checks'), 'url': ('A web address', 'Homepage, Grafana, Home Assistant\u2026')},
+        'button5_action': {'home': 'Home page', 'site': 'A site'},
+        'knob_action': {'wheel': 'Site wheel', 'none': 'Nothing'},
+        'esc_action': {'browser': 'Browser back', 'ha': 'Home Assistant scene'},
+        'screen_rotate': {'None': 'None', 'CW': 'Clockwise', 'CCW': 'Counter-clockwise', 'UD': 'Upside down'},
+        'night_mode': {'none': 'Off', 'dim': 'Dim', 'dark': 'Backlight off'},
+        'viewer_orientation': {'auto': 'Auto', 'landscape': 'Landscape', 'portrait': 'Portrait'},
+        'ui_theme': {'dark': 'Dark', 'light': 'Light'},
+    }
+    CRM_KIND = {'home_page': 'cards', 'viewer_orientation': 'dropdown', 'alert_after': 'stepper',
+                'status_interval': 'number', 'home_return_minutes': 'number', 'screen_sleep_time': 'number',
+                'vnc_password': 'secret', 'ha_token': 'secret'}
+    CRM_UNIT = {'browser_cache_mb': 'MB', 'swap_mb': 'MB', 'status_interval': 'seconds', 'home_return_minutes': 'minutes',
+                'screen_sleep_time': 'minutes', 'alert_after': 'in a row'}
+    CRM_FMT = {'screen_brightness': 'pct', 'night_brightness': 'pct', 'browser_scale': 'x'}
+    CRM_WIDE = {'url', 'site_button_5', 'ha_server', 'ha_token', 'vnc_password'}
+    # shown dimmed unless: name=value|value, name!=value, or name (a switch that is on)
+    CRM_DEP = {'url': 'home_page=url', 'site_button_5': 'button5_action=site', 'screen_sleep_time': 'screen_sleep_allow',
+               '@night_times': 'night_mode!=none', 'night_brightness': 'night_mode=dim', '@wheel': 'knob_action=wheel',
+               '@wheel_sites': 'knob_action=wheel', 'alert_after': 'alert_banner', 'alert_wake_night': 'alert_banner',
+               'esc_scene': 'esc_action=ha'}
+    CRM_LOGS = ['Kiosk', 'Browser Process', 'Backlight', 'USBGadget', 'VNC', 'Websockify', 'Running Processes']
+    CRM_LOG_NAMES = {'Browser Process': 'Browser', 'USBGadget': 'USB gadget', 'Running Processes': 'Processes'}
+
+    @staticmethod
+    def crm_e(value) -> str:
+        return html.escape(str(value), quote=True)
+
+    def crm_cfg(self, key: str, default=None):
+        try:
+            return self.config.get(key)
+        except KeyError:
+            return default
+
+    def crm_theme_default(self) -> str:
+        return 'light' if self.crm_cfg('ui_theme', 'dark') == 'light' else 'dark'
+
+    def crm_schema(self) -> dict:
+        from config_schema import CONFIG_SCHEMA  # pylint: disable=import-outside-toplevel
+        params, order = {}, []
+        for category in CONFIG_SCHEMA:
+            for param in category['parameters']:
+                params[param['name']] = dict(param, category=category['label'])
+                order.append(param['name'])
+        return {'params': params, 'order': order}
+
+    def crm_value(self, param: dict):
+        value = self.crm_cfg(param['name'], param.get('default'))
+        return param.get('default') if value is None else value
+
+    @staticmethod
+    def crm_fmt(fmt: str, unit: str, value) -> str:
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return str(value)
+        if fmt == 'pct':
+            return 'Off' if number <= 0 else f'{round(number / 255 * 100)}%'
+        if fmt == 'x':
+            return f'{number:.1f}\u00d7'
+        shown = str(int(number)) if number == int(number) else str(number)
+        return f'{shown} {unit}'.strip()
+
+    def crm_dep_attr(self, key: str) -> str:
+        dep = self.CRM_DEP.get(key)
+        return f' data-dep="{self.crm_e(dep)}"' if dep else ''
+
+    def crm_text(self, param: dict) -> tuple:
+        label, help_text = self.CRM_TEXT.get(param['name'], (None, None))
+        if label is None:
+            label = param.get('label', param['name'])
+        if help_text is None:
+            help_text = param.get('tooltip', '')
+        return label, help_text
+
+    def crm_control(self, param: dict) -> str:
+        e = self.crm_e
+        name, ptype = param['name'], param.get('type')
+        fid = f'f_{name}'
+        value = self.crm_value(param)
+        kind = self.CRM_KIND.get(name, '')
+        if ptype == 'bool':
+            checked = ' checked' if value else ''
+            return f'<label class="sw"><input type="checkbox" role="switch" id="{fid}" name="{e(name)}"{checked}><span></span></label>'
+        if ptype == 'select':
+            options = param.get('select_values', {})
+            shown = self.CRM_CHOICES.get(name, {})
+            current = str(value)
+            if current not in options:  # a value from an older version: fall back so the save still has one
+                current = str(param.get('default')) if str(param.get('default')) in options else next(iter(options), '')
+            if kind == 'cards':
+                out = ['<div class="choices" role="radiogroup">']
+                for key in options:
+                    title, desc = shown.get(key, (options[key], ''))
+                    checked = ' checked' if key == current else ''
+                    out.append(f'<label class="choice"><input type="radio" name="{e(name)}" value="{e(key)}"{checked}>'
+                               f'<span class="ct">{e(title)}</span><span class="cd">{e(desc)}</span></label>')
+                return ''.join(out) + '</div>'
+            if kind == 'dropdown' or len(options) > 4:
+                out = [f'<select class="sel" id="{fid}" name="{e(name)}">']
+                for key, text_value in options.items():
+                    selected = ' selected' if key == current else ''
+                    out.append(f'<option value="{e(key)}"{selected}>{e(shown.get(key, text_value))}</option>')
+                return ''.join(out) + '</select>'
+            out = [f'<div class="seg" role="radiogroup" aria-labelledby="l_{name}">']
+            for key, text_value in options.items():
+                checked = ' checked' if key == current else ''
+                out.append(f'<label><input type="radio" name="{e(name)}" value="{e(key)}"{checked}><span>{e(shown.get(key, text_value))}</span></label>')
+            return ''.join(out) + '</div>'
+        if ptype in ('int', 'float'):
+            rules = param.get('validation', {})
+            lo, hi, step = rules.get('min'), rules.get('max'), rules.get('step', 1)
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                number = float(param.get('default') or 0)
+            if lo is not None:
+                number = max(float(lo), number)
+            if hi is not None:
+                number = min(float(hi), number)
+            shown_value = str(int(number)) if ptype == 'int' else f'{number:g}'  # as the browser writes it, so it isn't a change
+            try:  # a saved value off the slider's grid would be moved (range) or refused (number): keep it as saved
+                if lo is not None and abs(((number - float(lo)) / float(step)) - round((number - float(lo)) / float(step))) > 1e-9:
+                    step = 1 if ptype == 'int' else 'any'
+            except (TypeError, ValueError, ZeroDivisionError):
+                step = 1 if ptype == 'int' else 'any'
+            limits = (f' min="{e(lo)}"' if lo is not None else '') + (f' max="{e(hi)}"' if hi is not None else '')
+            unit = self.CRM_UNIT.get(name, '')
+            if kind == 'stepper':
+                return (f'<div class="stepper"><button type="button" data-step="-1" aria-label="Less">\u2212</button>'
+                        f'<input type="number" id="{fid}" name="{e(name)}" value="{e(shown_value)}"{limits} step="{e(step)}">'
+                        f'<button type="button" data-step="1" aria-label="More">+</button></div><span class="unit">{e(unit)}</span>')
+            if kind == 'number' or param.get('variant') != 'slider':
+                return (f'<div class="num"><input type="number" id="{fid}" name="{e(name)}" value="{e(shown_value)}"{limits} step="{e(step)}">'
+                        f'<span class="unit">{e(unit)}</span></div>')
+            fmt = self.CRM_FMT.get(name, 'unit')
+            return (f'<div class="slide"><input type="range" id="{fid}" name="{e(name)}" value="{e(shown_value)}"{limits} step="{e(step)}"'
+                    f' data-fmt="{fmt}" data-unit="{e(unit)}"><output for="{fid}">{e(self.crm_fmt(fmt, unit, number))}</output></div>')
+        text_value = '' if value is None else str(value)
+        if kind == 'secret':
+            return (f'<div class="secret"><input type="password" id="{fid}" name="{e(name)}" value="{e(text_value)}" autocomplete="off" spellcheck="false">'
+                    f'<button type="button" class="btn reveal" aria-controls="{fid}">Show</button></div>')
+        placeholder = 'http://\u2026' if name.startswith(('site_button_', 'wheel_site_')) or name == 'url' else ''
+        return (f'<input type="text" class="txt" id="{fid}" name="{e(name)}" value="{e(text_value)}" spellcheck="false"'
+                + (f' placeholder="{placeholder}"' if placeholder else '') + '>')
+
+    def crm_row(self, param: dict) -> str:
+        e = self.crm_e
+        name = param['name']
+        label, help_text = self.crm_text(param)
+        control = self.crm_control(param)
+        label_for = '' if param.get('type') == 'select' and self.CRM_KIND.get(name) != 'dropdown' else f' for="f_{name}"'
+        help_html = f'<div class="help">{e(help_text)}</div>' if help_text else ''
+        if name.startswith('site_button_') and name != 'site_button_5' or name == 'button5_action':
+            number = '5' if name == 'button5_action' else name[-1]
+            return (f'<div class="row siterow" data-label="{e(label)}"{self.crm_dep_attr(name)}><div class="rl">{self.crm_glyph(number)}'
+                    f'<div><label class="rt" id="l_{name}"{label_for}>{e(label)}</label>{help_html}</div></div><div class="rc">{control}</div></div>')
+        if self.CRM_KIND.get(name) == 'cards':  # big choices: full width, the card title names them
+            control = control.replace('role="radiogroup">', f'role="radiogroup" aria-label="{e(label)}">', 1)
+            return f'<div class="row wide" data-label="{e(label)}"{self.crm_dep_attr(name)}><div class="rc">{control}</div></div>'
+        wide = ' wide' if name in self.CRM_WIDE else ''
+        return (f'<div class="row{wide}" data-label="{e(label)}"{self.crm_dep_attr(name)}><div class="rl">'
+                f'<label class="rt" id="l_{name}"{label_for}>{e(label)}</label>{help_html}</div><div class="rc">{control}</div></div>')
+
+    @staticmethod
+    def crm_glyph(number: str) -> str:
+        on, off = 'var(--accent)', '#4a5562'
+        keys = [(6, 5), (13.5, 5), (21, 5), (28.5, 5), (35, 4)]
+        bars = ''.join(f'<rect x="{x}" y="3" width="{w}" height="3" rx="1" fill="{on if str(i + 1) == number else off}"/>' for i, (x, w) in enumerate(keys))
+        return ('<svg class="glyph" width="52" height="30" viewBox="0 0 52 30" aria-hidden="true">'
+                '<rect x="2" y="7" width="40" height="21" rx="3" fill="#2a323c" stroke="#47515d"/>'
+                '<rect x="4" y="9" width="28" height="17" rx="1.5" fill="#0a0f14"/>'
+                '<circle cx="43" cy="14" r="7" fill="#1b2128" stroke="#55606c"/>' + bars + '</svg>')
+
+    def crm_special(self, key: str, schema: dict, used: set) -> str:
+        e = self.crm_e
+        params = schema['params']
+        if key == '@wheel':
+            return (f'<div class="wheel"{self.crm_dep_attr(key)}><div class="wl">The wheel, in order (the home page is left off)</div>'
+                    '<div class="pills" id="crm_wheel"></div></div>')
+        if key == '@wheel_sites':
+            names = [f'wheel_site_{n}' for n in range(1, 5) if f'wheel_site_{n}' in params]
+            used.update(names)
+            inputs = ''.join(self.crm_control(params[n]).replace('<input ', f'<input aria-label="Wheel-only site {n[-1]}" ', 1) for n in names)
+            return (f'<div class="row wide" data-label="Wheel-only sites"{self.crm_dep_attr(key)}><div class="rl"><span class="rt">Wheel-only sites</span>'
+                    '<div class="help">Extra sites for the wheel that aren\'t on a button. The wheel shows up to 8.</div></div>'
+                    f'<div class="rc"><div class="grid2">{inputs}</div></div></div>')
+        if key == '@night_times':
+            names = [n for n in ('night_start', 'night_end') if n in params]
+            used.update(names)
+            boxes = []
+            for n in names:
+                value = str(self.crm_value(params[n]) or '')
+                label = 'Night starts' if n == 'night_start' else 'Night ends'
+                boxes.append(f'<input type="text" class="time" id="f_{n}" name="{n}" value="{e(value)}" aria-label="{label}" inputmode="numeric"'
+                             ' maxlength="5" pattern="([01]?[0-9]|2[0-3]):[0-5][0-9]" placeholder="22:00" title="24-hour time, like 22:00">')
+            return (f'<div class="row" data-label="Night times"{self.crm_dep_attr(key)}><div class="rl"><span class="rt">From</span>'
+                    '<div class="help">24-hour time</div></div><div class="rc">' + '<span class="unit">to</span>'.join(boxes) + '</div></div>')
+        if key == '@checks':
+            return self.crm_checks(schema, used)
+        return ''
+
+    def crm_checks(self, schema: dict, used: set) -> str:
+        e = self.crm_e
+        names = [n for n in schema['order'] if n.startswith('status_check_')]
+        used.update(names)
+        rows = []
+        for i, name in enumerate(names, 1):
+            raw = str(self.crm_value(schema['params'][name]) or '').strip()
+            label, sep, target = raw.partition('=')
+            label, target = (label.strip(), target.strip()) if sep else ('', raw)
+            hidden = '' if raw else ' hidden'
+            rows.append(
+                f'<div class="crow" data-n="{i}" data-label="Check {i}"{hidden}><span class="dot" aria-hidden="true"></span>'
+                f'<input type="text" class="txt cname" value="{e(label)}" maxlength="40" placeholder="Name" aria-label="Check {i} name" spellcheck="false">'
+                f'<input type="text" class="txt caddr" value="{e(target)}" placeholder="IP, hostname, host:port or http://\u2026" aria-label="Check {i} address" spellcheck="false">'
+                '<span class="ckind">\u2014</span><span class="cres"></span>'
+                f'<button type="button" class="cdel" aria-label="Remove check {i}">\u00d7</button>'
+                f'<input type="text" name="{e(name)}" value="{e(raw)}" hidden><div class="cprob" hidden></div></div>')
+        return ('<div class="chead" aria-hidden="true"><span></span><span>Name</span><span>Address</span><span>Type</span><span>Last result</span><span></span></div>'
+                f'<div id="crm_checks" data-max="{len(names)}">' + ''.join(rows) + '</div>'
+                '<button type="button" class="add" id="crm_add_check">+ Add check</button>')
+
+    def crm_form(self) -> tuple:
+        """The settings tabs and their panels, from the schema"""
+        e = self.crm_e
+        schema = self.crm_schema()
+        params, used = schema['params'], set()
+        tabs = [list(t) for t in self.CRM_TABS]
+        for tab in tabs:
+            tab[2] = [list(card) for card in tab[2]]
+        placed = {f for tab in tabs for card in tab[2] for f in card[2] if not f.startswith('@')}
+        placed |= {f'wheel_site_{n}' for n in range(1, 5)} | {'night_start', 'night_end'}
+        placed |= {n for n in params if n.startswith('status_check_')}
+        leftovers = [n for n in schema['order'] if n not in placed]
+        if leftovers:
+            tabs[-1][2].append(['Other settings', '', leftovers])
+        has_ha = bool(str(self.crm_cfg('ha_token', '') or '').strip())
+        nav, panels = [], []
+        for index, (tab_id, title, cards) in enumerate(tabs):
+            off = '<span class="off">off</span>' if tab_id == 'ha' and not has_ha else ''
+            selected = 'true' if index == 0 else 'false'
+            nav.append(f'<button type="button" role="tab" id="t_{tab_id}" data-tab="{tab_id}" aria-controls="p_{tab_id}" aria-selected="{selected}">{e(title)}{off}</button>')
+            body = []
+            for card_title, desc, fields in cards:
+                rows = []
+                for field in fields:
+                    if field.startswith('@'):
+                        rows.append(self.crm_special(field, schema, used))
+                    elif field in params and field not in used:
+                        used.add(field)
+                        rows.append(self.crm_row(params[field]))
+                if not any(rows):
+                    continue
+                count = '<span class="hint" id="crm_check_count"></span>' if '@checks' in fields else ''
+                desc_html = f'<p class="desc">{desc}</p>' if desc else ''
+                body.append(f'<section class="card"><div class="ch"><h2>{e(card_title)}</h2>{count}</div>{desc_html}{"".join(rows)}</section>')
+            hidden = '' if index == 0 else ' hidden'
+            panels.append(f'<div class="panel" role="tabpanel" id="p_{tab_id}" data-tab="{tab_id}" data-title="{e(title)}" aria-labelledby="t_{tab_id}"{hidden}>{"".join(body)}</div>')
+        # anything still not drawn (shouldn't happen) is kept as-is so a save doesn't reset it
+        for name in schema['order']:
+            if name not in used:
+                value = self.crm_value(params[name])
+                if params[name].get('type') == 'bool':
+                    if value:
+                        panels.append(f'<input type="hidden" name="{e(name)}" value="on">')
+                else:
+                    panels.append(f'<input type="hidden" name="{e(name)}" value="{e(value)}">')
+        return '<nav class="tabs" role="tablist" aria-label="Settings">' + ''.join(nav) + '</nav>', ''.join(panels)
+
+    def crm_device(self) -> str:
+        """The Car Thing: live screen with its buttons, then device actions and logs"""
+        e = self.crm_e
+        orientation = self.crm_cfg('viewer_orientation', 'auto')
+        landscape = orientation == 'landscape' or (orientation == 'auto' and self.crm_cfg('screen_rotate', 'None') in ('CW', 'CCW'))
+        sites = {n: str(self.crm_cfg(f'site_button_{n}', '') or '') for n in '12345'}
+        if str(self.crm_cfg('button5_action', 'home')) != 'site':
+            sites['5'] = 'Home page'
+        keys = [('1', '1'), ('2', '2'), ('3', '3'), ('4', '4'), ('5', 'm')]
+        if landscape:
+            buttons = ''.join(f'<button type="button" class="dv key k{n}" onclick="simulate_key(\'{key}\')" title="{e(sites[n] or "No site set")}"'
+                              f' aria-label="Button {n}">{n}</button>' for n, key in keys)
+            screen = ('<div class="device"><div class="dbody"></div><div class="dscreen" id="vnc_client_screen"></div>' + buttons +
+                      '<button type="button" class="dv knob" onclick="simulate_key(\'ENTER\')" title="Press the knob" aria-label="Press the knob"></button>'
+                      '<button type="button" class="dv back" onclick="simulate_key(\'ESC\')" title="Back button" aria-label="Back button"></button></div>')
+            hint = 'Click a button to press it'
+            numbers = ''
+        else:
+            screen = '<div class="pscreen" id="vnc_client_screen"></div>'
+            hint = ''
+            numbers = ''.join(f'<button type="button" class="btn" onclick="simulate_key(\'{key}\')" title="{e(sites[n] or "No site set")}">{n}</button>' for n, key in keys)
+        keys_row = (numbers +
+                    '<button type="button" class="btn" onclick="simulate_key(\'LEFT\')" aria-label="Turn the knob left">\u21ba Left</button>'
+                    '<button type="button" class="btn" onclick="simulate_key(\'ENTER\')">Press knob</button>'
+                    '<button type="button" class="btn" onclick="simulate_key(\'RIGHT\')" aria-label="Turn the knob right">Right \u21bb</button>'
+                    '<button type="button" class="btn" onclick="simulate_key(\'ESC\')">Back</button>')
+        live = (f'<section class="card"><div class="ch"><h2>Live screen</h2><span class="hint">{hint}</span></div>{screen}'
+                f'<div class="devkeys">{keys_row}</div></section>')
+        actions = ('<section class="card"><h2>Device</h2><div class="actions">'
+                   '<button type="button" class="btn" data-reload>Reload page</button>'
+                   '<button type="button" class="btn" data-maint="Restart Kiosk Service">Restart kiosk</button>'
+                   '<button type="button" class="btn" data-maint="Clear Browser Data" data-confirm="Clear the browser\'s cookies and cache? Sites that need a sign-in will ask again.">Clear browser data</button>'
+                   '<a class="btn" id="crm_host_link" href="#" target="_blank" rel="noopener">Host maintenance \u2197</a></div>'
+                   '<div class="reboot"><div><div class="rt">Reboot the Car Thing</div><div class="help">Asks first. Back in about a minute.</div></div>'
+                   '<button type="button" class="btn danger" data-maint="Reboot Superbird" data-confirm="Reboot the Car Thing now? It is back in about a minute.">Reboot\u2026</button></div></section>')
+        return live + actions + f'<section class="card"><h2>Logs</h2>{self.render_pagelinks()}</section>'
+
+    def render_pagelinks(self, current: str = '') -> str:
+        """Links to each log (and the DevTools page when it's turned on)"""
+        links = []
+        for svc in self.CRM_LOGS:
+            here = ' aria-current="page"' if svc == current else ''
+            links.append(f'<a href="/logs?{urlencode({"service": svc})}"{here}>{html.escape(self.CRM_LOG_NAMES.get(svc, svc))}</a>')
+        if self.crm_cfg('show_devtools_link', False):
+            here = ' aria-current="page"' if current == '/devtools' else ''
+            links.append(f'<a href="/devtools"{here}>Browser DevTools</a>')
+        return '<div class="loglinks">' + ''.join(links) + '</div>'
+
+    def render_full_page(self, body_content: str, entrypoint: str = '') -> str:
+        """The page frame: top bar, content, footer, the stock overlay and scripts"""
+        if entrypoint == '':
+            entrypoint = 'console.log("No entrypoint specified");'
+        theme = self.crm_theme_default()
+        head = ('<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+                '<meta name="viewport" content="width=device-width,initial-scale=1"><title>RackThing</title>'
+                '<link rel="icon" href="/favicon.ico"><link rel="stylesheet" href="/style.css" type="text/css">'
+                '<script>(function(){var t="' + theme + '";try{var s=localStorage.getItem("crm_theme");if(s==="dark"||s==="light"){t=s;}}catch(e){}'
+                'document.documentElement.setAttribute("data-crm-theme",t);})();</script></head><body>')
+        top = ('<header class="top"><a class="brand" href="/">'
+               '<svg width="34" height="22" viewBox="0 0 34 22" aria-hidden="true"><rect x="1" y="3" width="28" height="17" rx="3" fill="#2a323c" stroke="#47515d"/>'
+               '<rect x="3" y="5" width="20" height="13" rx="1.5" fill="#0a0f14"/><circle cx="5.5" cy="8" r="1.4" fill="#3fb68b"/>'
+               '<circle cx="9" cy="8" r="1.4" fill="#3fb68b"/><circle cx="28" cy="8" r="5" fill="#1b2128" stroke="#55606c"/></svg>'
+               '<b>Rack<span>Thing</span></b></a><span class="host" id="crm_host"></span><div class="chips" id="crm_chips" aria-live="polite"></div>'
+               '<div class="grow"></div><a class="toplink" href="/status" target="_blank" rel="noopener">Status board \u2197</a>'
+               '<button type="button" class="btn" id="crm_theme_btn">Light</button></header><h1 id="device_name">Device:</h1>')
+        foot = (f'<footer class="foot">RackThing {html.escape(RACKTHING_VERSION)} \u00b7 <span id="version_label">Version: unknown</span></footer>'
+                '<div id="page_overlay"><div id="page_overlay_container"><h1 id="page_overlay_title">Loading...</h1>'
+                '<label id="page_overlay_text">Please be patient</label></div></div>'
+                '<script src="/script.js"></script><script>' + entrypoint + '</script><script>' + CRM_JS + '</script></body></html>')
+        return head + top + '<main class="wrap">' + body_content + '</main>' + foot
+'''
+
+PAGE_HANDLERS = r'''    # /
+    def get_web_home(self, _request: web.Request) -> web.Response:
+        """Render and return the home page: the Car Thing on the left, settings on the right"""
+        nav, panels = self.crm_form()
+        body = ('<div class="layout"><aside class="side" aria-label="Car Thing">' + self.crm_device() + '</aside>'
+                '<section class="settings"><h1 class="title">Settings</h1>' + nav +
+                '<form id="crm_form" action="/setconfig" method="post" autocomplete="off" novalidate>' + panels + '</form>'
+                '<label id="config_status_label">Status: Ready</label></section></div>')
+        savebar = ('<div class="savebar" id="crm_savebar" hidden><div class="in"><span class="sdot" aria-hidden="true"></span>'
+                   '<strong id="crm_dirty_count">Unsaved changes</strong><span class="what" id="crm_dirty_what"></span><span class="grow"></span>'
+                   '<button type="button" class="btn ghost" id="crm_discard">Discard</button>'
+                   '<button type="submit" form="crm_form" class="btn primary" id="crm_save">Save changes</button></div></div>')
+        content = self.render_full_page(body + self.get_content_novncscript(), entrypoint='config_entrypoint();')
+        content = content.replace('</main>', '</main>' + savebar, 1)
+        return web.Response(text=content, status=200, content_type='text/html')
+
+    # /logs
+    def get_web_logs(self, request: web.Request) -> web.Response:
+        """Render and return the logs page"""
+        if 'service' not in request.rel_url.query:
+            return web.Response(status=400, reason='Missing required url parameter: service')
+        service = request.rel_url.query['service']
+        log_content = self.colorize_content(html.escape(self.get_content_log(service), quote=False)).lstrip('\n')
+        name = self.CRM_LOG_NAMES.get(service, service)
+        body = (f'<div class="loghead"><div><a class="toplink" href="/">\u2190 Settings</a><h1 class="title">Logs: {html.escape(name)}</h1></div>{self.render_pagelinks(service)}</div>'
+                f'<div class="log_content" id="log_content">{log_content}</div>')
+        content = self.render_full_page(body, entrypoint='logs_entrypoint();')
+        return web.Response(text=content, status=200, content_type='text/html')
+
+    # /devtools
+    def get_web_devtools(self, _request: web.Request) -> web.Response:
+        """Get the chromium devtools page"""
+        body = (f'<div class="loghead"><div><a class="toplink" href="/">\u2190 Settings</a><h1 class="title">Browser DevTools</h1></div>{self.render_pagelinks("/devtools")}</div>'
+                '<div id="browser_devtools"></div>')
+        content = self.render_full_page(body, entrypoint='devtools_entrypoint();')
+        return web.Response(text=content, status=200, content_type='text/html')
 '''
 
 
+def replace_region(src: str, start: str, end: str, new: str, what: str) -> str:
+    """Replace from the start text up to (not including) the end text, each found exactly once"""
+    if src.count(start) != 1 or src.count(end) != 1 or src.index(start) > src.index(end):
+        raise PatchError(f'{what}: expected text not found')
+    i, j = src.index(start), src.index(end)
+    return src[:i] + new + src[j:]
+
+
 def patch_page_renderer(src: str) -> str:
+    """RackThing's config page: drawn here from the schema (same field names, same /setconfig save)"""
     src = sub(src, '"""\nWebserver Page Renderer\n"""\n', f'"""\nWebserver Page Renderer\n"""\n{MARKER}\n', 'renderer header')
-    src = sub(src, """            vnc_style = f'height: {bignum}px; width: {smallnum}px'
-            if self.config.get('screen_rotate') in ['CW', 'CCW']:
-                vnc_style = f'height: {smallnum}px; width: {bignum}px'
-""", """            vnc_style = f'height: {bignum}px; width: {smallnum}px'
-            try:
-                orientation = self.config.get('viewer_orientation')
-            except KeyError:
-                orientation = 'auto'
-            if orientation == 'landscape' or (orientation == 'auto' and self.config.get('screen_rotate') in ['CW', 'CCW']):
-                vnc_style = f'height: {smallnum}px; width: {bignum}px'
-""", 'renderer viewer box')
-    # show each top button's site as a tooltip in the button simulator
-    src = sub(src, """                        for name, key in buttons.items():
-                            with tag('button', type='button', klass='device_button', onclick=f'simulate_key("{key}");'):
-                                text(name)
+    src = sub(src, "import os\n", "import os\nimport html\n", 'renderer import')
+    src = sub(src, "from mod_common import get_version\n",
+              "from mod_common import get_version\n\n"
+              f"RACKTHING_VERSION = '{VERSION}'\n"
+              'CRM_CSS = r"""' + PAGE_CSS + '"""\n\n'
+              'CRM_JS = r"""' + PAGE_JS + '"""\n', 'renderer page assets')
+    # the stock menu and page frame -> ours
+    src = replace_region(src, "    # #### Rendering helpers\n", "    # #### Request handlers\n",
+                         "    # #### Rendering helpers\n\n" + PAGE_METHODS + "\n", 'renderer page frame')
+    # the stock style sheet is for the stock layout: serve ours
+    src = replace_region(src, "    # /style.css\n", "    # /favicon.ico\n", """    # /style.css
+    def get_web_css(self, _request: web.Request) -> web.Response:
+        \"\"\"RackThing: the config page style sheet (dark and light)\"\"\"
+        return web.Response(text=CRM_CSS, status=200, content_type='text/css')
 
-            doc.stag('br')""", """                        for name, key in buttons.items():
-                            try:
-                                site = str(self.config.get(f'site_button_{name}') or '')
-                            except KeyError:
-                                site = ''
-                            with tag('button', type='button', klass='device_button', title=site or 'no site set', onclick=f'simulate_key("{key}");'):
-                                text(name)
-
-            doc.stag('br')""", 'renderer button titles')
-    # dark theme: appended to the stock style sheet unless the theme is set to Original
-    src = sub(src, "from mod_common import get_version\n", "from mod_common import get_version\n" + THEME_CSS, 'renderer theme css')
-    src = sub(src, """            css_content = jsf.read()
-        return web.Response(text=css_content, status=200, content_type='text/css')
-""", """            css_content = jsf.read()
-        try:
-            theme = self.config.get('ui_theme')
-        except KeyError:
-            theme = 'dark'
-        if theme != 'original':
-            css_content += CRM_THEME_CSS
-        return web.Response(text=css_content, status=200, content_type='text/css')
-""", 'renderer theme switch')
-    # theme switch: set the theme before the page draws, switch at the top right of every page
-    src = sub(src, """                with tag('link', rel='stylesheet', href='/style.css', type='text/css'):
-                    pass
-""", """                with tag('link', rel='stylesheet', href='/style.css', type='text/css'):
-                    pass
-                doc.asis(self.crm_theme_head())
-""", 'renderer theme head')
-    src = sub(src, """                with tag('h1', id="device_name"):
-                    text('Device:')
-""", """                with tag('h1', id="device_name"):
-                    text('Device:')
-                doc.asis(self.crm_theme_switch())
-""", 'renderer theme switch row')
-    # menu: Browser DevTools link only when turned on
-    src = sub(src, """        static_links = {
-            '/': 'Home',
-            '/devtools': 'Browser DevTools'
-        }
-""", """        static_links = {
-            '/': 'Home',
-        }
-        try:
-            if self.config.get('show_devtools_link'):
-                static_links['/devtools'] = 'Browser DevTools'
-        except KeyError:
-            pass
-""", 'renderer devtools link')
-    # switch under the config tabs that hides/shows the Home Assistant tabs
-    src = sub(src, """        configform = self.config.renderer.render_form()
-""", """        configform = self.config.renderer.render_form()
-        configform = self.crm_add_ha_toggle(configform)
-""", 'renderer toggle call')
-    src = sub(src, """    # #### Request handlers
-""", HA_TOGGLE_METHOD + """
-    # #### Request handlers
-""", 'renderer toggle method')
-    return src
+""", 'renderer css')
+    # home, logs and DevTools pages
+    start = "    # /\n    def get_web_home(self, _request: web.Request) -> web.Response:\n"
+    end = "        content = self.render_full_page(body_content, entrypoint='devtools_entrypoint();')\n        return web.Response(text=content, status=200, content_type='text/html')\n"
+    if src.count(start) != 1 or not src.endswith(end):
+        raise PatchError('renderer pages: expected text not found')
+    return src[:src.index(start)] + PAGE_HANDLERS
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1325,13 +2273,21 @@ BUTTON_METHODS = r'''
                 self.crm_latest = None
             stop.wait(12 * 3600)
 
-    def status_checks(self) -> list:
-        checks = []
+    def status_boxes(self) -> list:
+        """(box number, check) for every usable Status Board box"""
+        out = []
         for n in range(1, self.STATUS_MAX + 1):
             check = self.parse_check(self.cfg(f'status_check_{n}', ''))
             if check is not None:
-                checks.append(check)
-        return checks
+                out.append((n, check))
+        return out
+
+    def status_checks(self) -> list:
+        return [check for _n, check in self.status_boxes()]
+
+    def reload_page(self):
+        """Reload whatever page the kiosk is showing (config page: Reload page)"""
+        self.cdp(self.kiosk_tab(self.page_tabs()), 'Page.reload', {'ignoreCache': True})
 
     @staticmethod
     def check_key(check: dict) -> str:
@@ -1435,7 +2391,7 @@ BUTTON_METHODS = r'''
         now = time.monotonic()
         out = []
         with self.crm_status_lock:
-            for order, check in enumerate(self.status_checks()):
+            for order, (box, check) in enumerate(self.status_boxes()):
                 entry = self.crm_status.get(self.check_key(check))
                 if entry is None:
                     state, detail, secs = 'pending', 'checking\u2026', 0
@@ -1443,7 +2399,7 @@ BUTTON_METHODS = r'''
                     state = 'up' if entry['up'] else 'down'
                     detail, secs = entry['detail'], round(now - entry['since'])
                 out.append({'name': check['name'], 'target': check['target'], 'kind': check['kind'],
-                            'state': state, 'detail': detail, 'for_s': secs, 'order': order})
+                            'state': state, 'detail': detail, 'for_s': secs, 'order': order, 'n': box})
         rank = {'down': 0, 'pending': 1, 'up': 2}
         out.sort(key=lambda c: (rank[c['state']], c['order']))
         return {'checks': out, 'up': sum(1 for c in out if c['state'] == 'up'), 'total': len(out),
@@ -2042,6 +2998,15 @@ def patch_mod_webserver(src: str) -> str:
 """, 'webserver home page')
     src = sub(src, "    def get_novnc_files(self, request: web.Request) -> web.Response:\n",
               WEBSERVER_METHODS + "    def get_novnc_files(self, request: web.Request) -> web.Response:\n", 'webserver handlers')
+    src = sub(src, """        elif action == 'Restart Kiosk Service':""", """        elif action == 'Reload Page':
+            self.log.info('Reloading the kiosk page')  # rackthing: config page, Reload page
+            try:
+                self.buttons.reload_page()
+            except Exception as ex:
+                self.log.warning(f'Could not reload the page: {ex}')
+                return web.Response(status=503, text='The browser did not answer')
+
+        elif action == 'Restart Kiosk Service':""", 'webserver reload action')
     return src
 
 
@@ -2214,6 +3179,9 @@ def migrate_config(check: bool, renderer_was_landscape: bool):
         notes.append('Screen Brightness 256 (backlight off) changed to 255 (brightest)')
         if not check:
             fix_backlight_script()
+    if cfg.get('ui_theme') == 'original':
+        cfg['ui_theme'] = 'dark'
+        notes.append('Config Page Theme: Original is gone, set to Dark')
     if cfg.get('knob_action') == 'cycle':
         cfg['knob_action'] = 'wheel'
         notes.append('Knob: Cycle sites is now the Site wheel')

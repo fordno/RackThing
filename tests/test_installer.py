@@ -83,14 +83,14 @@ print('5 compile failure leaves everything untouched OK')
 # 6 Car Thing migration (URL in HA box, 0.1 viewer, brightness 256)
 d = fresh(T + '/f'); viewer_v01(os.path.join(d, 'page_renderer.py'))
 os.makedirs(T + '/etc', exist_ok=True); crm.CONFIG_JSON = T + '/etc/config.json'
-json.dump({'room_scene_1': 'http://a/', 'room_scene_2': 'scene.x', 'screen_brightness': 256, 'knob_action': 'cycle', 'knob_press': 'home', 'screen_rotate': 'None'}, open(crm.CONFIG_JSON, 'w'))
+json.dump({'room_scene_1': 'http://a/', 'room_scene_2': 'scene.x', 'screen_brightness': 256, 'knob_action': 'cycle', 'knob_press': 'home', 'screen_rotate': 'None', 'ui_theme': 'original'}, open(crm.CONFIG_JSON, 'w'))
 crm.XORG_CONF = T + '/etc/xorg.conf'; open(crm.XORG_CONF, 'w').write('Section "Device"\n\tOption\t\t\t"Rotate"\t"CW"\nEndSection\n')
 open(T + '/etc/config.sh', 'w').write('BRIGHTNESS="0"\n')
 crm.subprocess.run = (lambda real_run: (lambda cmd, *a, **k: None if cmd[:2] == ['systemctl', 'restart'] else real_run(cmd, *a, **k)))(subprocess.run)
 rc, out = run(crm.install_files, d, True, False, False); assert rc == 0, out
 cfg = json.load(open(crm.CONFIG_JSON))
 assert cfg['site_button_1'] == 'http://a/' and cfg['room_scene_1'] == '' and cfg['room_scene_2'] == 'scene.x' and cfg['viewer_orientation'] == 'landscape' and cfg['screen_brightness'] == 255, cfg
-assert cfg['knob_action'] == 'wheel' and 'knob_press' not in cfg and cfg['screen_rotate'] == 'CW', cfg
+assert cfg['knob_action'] == 'wheel' and 'knob_press' not in cfg and cfg['screen_rotate'] == 'CW' and cfg['ui_theme'] == 'dark', cfg
 assert open(T + '/etc/config.sh').read() == 'BRIGHTNESS="1"\n'
 print('6 Car Thing settings migration OK')
 
