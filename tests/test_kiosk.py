@@ -54,7 +54,11 @@ assert i_tabs < i_tog < i_content, 'toggle sits between the tab row and the tab 
 assert 'id="crm_ha_toggle">' in html, 'off without token'
 cfg.set('ha_token', 'abc'); assert 'id="crm_ha_toggle" checked>' in pr.get_web_home(None).text, 'on with token'
 cfg.set('ha_token', '')
-print('page renderer OK (viewer, titles, HA toggle)')
+links = pr.render_pagelinks(); assert 'Browser DevTools' not in links and 'Home' in links, 'DevTools link hidden by default'
+cfg.set('show_devtools_link', True); assert 'Browser DevTools' in pr.render_pagelinks(); cfg.set('show_devtools_link', False)
+assert 'show_devtools_link' in cfg.renderer.render_form()
+js2 = json.loads(configmod.Config.config_urlquery_to_json(urlencode({'show_devtools_link': 'on'}))); assert js2['show_devtools_link'] is True
+print('page renderer OK (viewer, titles, HA toggle, DevTools link)')
 
 # --- fake Chromium DevTools (HTTP + websocket on one port)
 state = {'tabs': [{'id': 'K', 'type': 'page', 'url': 'http://home.lan/'}], 'calls': []}

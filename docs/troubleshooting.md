@@ -52,7 +52,7 @@ ssh superbird@fe80::<pi-address>%usb0
 | On Ethernet: web UI (`http://<host-ip>/`) and `ssh -p 2022` refused, but `:9090` works | The forwards only match `wlan0`. Run the installer on the Pi, or see [host setup step 7](host-setup.md#7-wired-ethernet-with-the-waveshare-hat) |
 | Site buttons and the theme are gone after "Update to Latest" | The auto re-apply service puts them back at the next boot. Check `journalctl -u crm-reapply` on the Car Thing; if it says the kiosk version is newer than 2.0.1, this project doesn't support it yet. Installed with `--no-autofix`? Run the installer on both again |
 | Installer: "changed by something else (a kiosk update to a newer version?)" | The kiosk files aren't 2.0/2.0.1 anymore, or were hand-edited. `--force` replaces them with the patched 2.0 files (only if you're sure they're 2.0) |
-| Browser DevTools page in the web UI is blank | The installer removes the LAN forward for it. Run the Pi installer with `--keep-devtools` to keep it |
+| Browser DevTools link is missing, or its page is blank | The installer hides the link and removes the LAN forward. Run the Pi installer with `--keep-devtools`, then turn on **Browser → Show Browser DevTools link** |
 | Screen stays dim during the day | Check **Night Schedule** times on the Screen tab (24-hour HH:MM). Press a button to brighten it for 2 minutes |
 | `eth0` shows `NO-CARRIER` | Cable or switch port. Check the link lights and that the switch is powered and uplinked |
 | The Pi shows up twice on the network | Wi-Fi and Ethernet both got addresses. Move the IP reservation to the HAT's MAC and turn off Wi-Fi |

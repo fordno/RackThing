@@ -30,6 +30,7 @@ See the main [README](../README.md#install) for how to copy and run it.
 | Screen, **Screen Brightness** | Slider tops out at 255. The stock 256 means "off" to the backlight |
 | Home Assistant | Skipped when no token is set, so the buttons still start |
 | Button simulator on the config page | Hover a number to see which site it loads |
+| Menu on the left | **Browser DevTools** link hidden, since the host installer removes its port forward. Bring it back with **Browser → Show Browser DevTools link** (and the host installer's `--keep-devtools`) |
 
 The browser is controlled through Chromium's DevTools port on the Car Thing (127.0.0.1:9222)
 using only the Python standard library, so nothing else needs installing.

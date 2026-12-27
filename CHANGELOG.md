@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.0 (2026-12-26)
+- The web UI's **Browser DevTools** menu link is hidden (the host installer removes its port forward);
+  **Browser → Show Browser DevTools link** brings it back
+
 ## 1.6.0 (2026-12-26)
 - Automatic re-apply after kiosk updates: the installer keeps a copy of itself in `/opt/carthing-rack-monitor`
   and adds `crm-reapply.service` on the Car Thing (checks at every boot, before the kiosk starts) and

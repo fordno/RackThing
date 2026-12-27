@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""carthing-rack-monitor installer (v1.6.0)
+"""carthing-rack-monitor installer (v1.7.0)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -45,7 +45,7 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.6.0'
+VERSION = '1.7.0'
 MARKER = f'# carthing-rack-monitor {VERSION}'
 MARKER_PREFIX = '# carthing-rack-monitor '
 STOCK_SUFFIX = '.crm-stock'
@@ -260,6 +260,21 @@ def patch_config_schema(src: str) -> str:
                 }
             },
 ''' + VIEWER_PARAM, 'schema screen tab')
+    # Browser DevTools menu link: hidden unless asked for (the host installer removes its port forward)
+    src = sub(src, '''                    "step": 0.1
+                }
+            },
+''', '''                    "step": 0.1
+                }
+            },
+            {
+                "name": "show_devtools_link",
+                "label": "Show Browser DevTools link",
+                "tooltip": "Adds the Browser DevTools page to the menu on the left. It only works if the host Pi still forwards port 9223 (host installer run with --keep-devtools)",
+                "default": False,
+                "type": "bool"
+            },
+''', 'schema devtools link')
     # Kiosk Sites tab right after Browser (the Home Assistant tabs are already last)
     src = sub(src, '''    {
         'label': 'VNC Server',''', SITE_CATEGORY + '''    {
@@ -473,6 +488,20 @@ def patch_page_renderer(src: str) -> str:
                     text('Device:')
                 doc.asis(self.crm_theme_switch())
 """, 'renderer theme switch row')
+    # menu: Browser DevTools link only when turned on
+    src = sub(src, """        static_links = {
+            '/': 'Home',
+            '/devtools': 'Browser DevTools'
+        }
+""", """        static_links = {
+            '/': 'Home',
+        }
+        try:
+            if self.config.get('show_devtools_link'):
+                static_links['/devtools'] = 'Browser DevTools'
+        except KeyError:
+            pass
+""", 'renderer devtools link')
     # switch under the config tabs that hides/shows the Home Assistant tabs
     src = sub(src, """        configform = self.config.renderer.render_form()
 """, """        configform = self.config.renderer.render_form()
