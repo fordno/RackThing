@@ -674,7 +674,7 @@ input.time { width: 80px; text-align: center; }
 .dv.k5::after { height: 18%; }  /* recessed: sits lower than Buttons 1-4 */
 .dv.knob { left: 75.909%; top: 20.4%; width: 22.727%; height: 40%; border-radius: 50%;
   background: radial-gradient(circle at 40% 35%, #3a434e, #1b2128); border: 2px solid #55606c; box-shadow: 0 0 0 4px rgba(15, 22, 32, .55); }
-.dv.back { left: 82.841%; top: 71.2%; width: 8.864%; height: 15.6%; border-radius: 50%; background: #1f252c; border: 2px solid #55606c; }
+.dv.back { left: 79.545%; top: 69.8%; width: 8.864%; height: 15.6%; border-radius: 50%; background: #1f252c; border: 2px solid #55606c; }
 .dv.knob:hover, .dv.back:hover { border-color: var(--accent); }
 .dv:active { filter: brightness(1.4); }
 .pscreen { width: 100%; max-width: 400px; aspect-ratio: 3 / 5; margin: 6px auto 0; border-radius: 10px; background: #000; overflow: hidden; border: 1px solid var(--line); }
