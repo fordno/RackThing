@@ -1,7 +1,7 @@
 """Installer scenarios: fresh, over 0.1, over 1.3.1, unknown file, compile failure, uninstall, host mode"""
 import importlib.util, io, os, shutil, subprocess, sys, contextlib, json
 UP = sys.argv[1]           # upstream scripts folder
-NEW = sys.argv[2]          # crm_install.py under test
+NEW = sys.argv[2]          # rackthing_install.py under test
 OLD = sys.argv[3] if len(sys.argv) > 3 else ''    # crm_install.py 1.3.1 (optional)
 OLDP = sys.argv[4] if len(sys.argv) > 4 else ''   # folder with the 0.1 patch scripts (optional)
 
@@ -57,7 +57,7 @@ if old is None:
 else:
     d = fresh(T + '/c')
     rc, out = run(old.install, d, False, False); assert rc == 0, out
-    rc, out = run(crm.install_files, d, False, False, False); assert rc == 0 and 'carthing-rack-monitor 1.3.1' in out, out
+    rc, out = run(crm.install_files, d, False, False, False); assert rc == 0 and 'RackThing 1.3.1' in out, out
     assert all(crm.MARKER in t for t in files(d).values())
     print('3 upgrade from 1.3.1 OK')
 
@@ -188,7 +188,7 @@ assert '--disable-features=OverlayScrollbar,TranslateUI,BackForwardCache' in out
 assert '--disable-site-isolation-trials' in out and sum(a.startswith('--disable-features') for a in out) == 1
 d = fresh(T + '/h'); run(crm.install_files, d, False, False, False)
 bl = open(d + '/setup_backlight.sh').read()
-assert 'CHECK_TIME=1 ' in bl and 'CHECK_TIME=0.2' not in bl and bl.startswith('#!/bin/bash\n# carthing-rack-monitor')
+assert 'CHECK_TIME=1 ' in bl and 'CHECK_TIME=0.2' not in bl and bl.startswith('#!/bin/bash\n# rackthing')
 assert os.access(d + '/setup_backlight.sh', os.X_OK) == os.access(UP + '/setup_backlight.sh', os.X_OK), 'keeps the executable bit'
 # zram script against a fake sysfs
 zsys = T + '/zram0'; os.makedirs(zsys)

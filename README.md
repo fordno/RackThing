@@ -1,6 +1,6 @@
-<p align="center"><img src="docs/images/logo.svg" alt="carthing-rack-monitor logo" width="160"></p>
+<p align="center"><img src="docs/images/logo.svg" alt="RackThing logo" width="160"></p>
 
-# Car Thing Rack Monitor
+# RackThing
 
 Turn a discontinued **Spotify Car Thing** into a touchscreen status display for a 10" homelab rack.
 
@@ -118,16 +118,16 @@ From your computer, with this repo downloaded (**Code → Download ZIP**) and ex
 ```bash
 # 1. host Pi
 scp -r installer superbird@<host-ip>:~/
-ssh -t superbird@<host-ip> "sudo python3 ~/installer/crm_install.py"
+ssh -t superbird@<host-ip> "sudo python3 ~/installer/rackthing_install.py"
 
 # 2. Car Thing (port 2022 on the host forwards to it)
 scp -P 2022 -r installer superbird@<host-ip>:~/
-ssh -t -p 2022 superbird@<host-ip> "sudo python3 ~/installer/crm_install.py"
+ssh -t -p 2022 superbird@<host-ip> "sudo python3 ~/installer/rackthing_install.py"
 ```
 
 If port 2022 refuses the connection (Pi on Ethernet, step 1 not run yet), hop through the Pi
 instead: `scp -J superbird@<host-ip> -r installer superbird@192.168.7.2:~/`, then
-`ssh -J superbird@<host-ip> -t superbird@192.168.7.2 "sudo python3 ~/installer/crm_install.py"`.
+`ssh -J superbird@<host-ip> -t superbird@192.168.7.2 "sudo python3 ~/installer/rackthing_install.py"`.
 `192.168.7.2` is the Car Thing's address on its USB link to the Pi.
 
 Then open `http://<host-ip>/` → **Kiosk Sites** tab, put a full URL in each button you want,

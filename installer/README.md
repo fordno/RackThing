@@ -1,6 +1,6 @@
 # Installer
 
-Run `crm_install.py` on both devices; it works out which one it's on.
+Run `rackthing_install.py` on both devices; it works out which one it's on.
 See the main [README](../README.md#install) for how to copy and run it.
 
 - **Car Thing:** changes three files of [superbird-debian-kiosk](https://github.com/bishopdynamics/superbird-debian-kiosk)
@@ -61,13 +61,13 @@ using only the Python standard library, so nothing else needs installing.
 ## Options
 
 ```
-sudo python3 crm_install.py                  install or update
-sudo python3 crm_install.py --check          show what would change, change nothing
-sudo python3 crm_install.py --uninstall      undo (original kiosk files / original port forwards)
-sudo python3 crm_install.py --keep-devtools  host: keep the DevTools forward (port 9223)
-sudo python3 crm_install.py --force          Car Thing: replace kiosk files something else changed
-sudo python3 crm_install.py --no-autofix     don't set up the automatic re-apply service
-sudo python3 crm_install.py --target DIR     patch a scripts folder somewhere else
+sudo python3 rackthing_install.py                  install or update
+sudo python3 rackthing_install.py --check          show what would change, change nothing
+sudo python3 rackthing_install.py --uninstall      undo (original kiosk files / original port forwards)
+sudo python3 rackthing_install.py --keep-devtools  host: keep the DevTools forward (port 9223)
+sudo python3 rackthing_install.py --force          Car Thing: replace kiosk files something else changed
+sudo python3 rackthing_install.py --no-autofix     don't set up the automatic re-apply service
+sudo python3 rackthing_install.py --target DIR     patch a scripts folder somewhere else
 ```
 
 ## Kiosk updates

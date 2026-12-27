@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""carthing-rack-monitor installer (v1.10.2)
+"""RackThing installer (v1.11.0)
 
 Patches superbird-debian-kiosk v2.0 so that:
   - Config page gets a "Kiosk Sites" tab: one URL per top button (1-4 and m), and a switch that
@@ -29,10 +29,10 @@ Run it on both devices:
     Wi-Fi, removes the LAN forward for Chromium DevTools (port 9223; --keep-devtools keeps it),
     and undoes any older version of this patch in /repo (the Car Thing never uses that copy)
 
-  sudo python3 crm_install.py               install, or update an older version
-  sudo python3 crm_install.py --uninstall   undo everything this installer changed
-  sudo python3 crm_install.py --check       show what it would do, change nothing
-  sudo python3 crm_install.py --no-autofix  install without the automatic re-apply service
+  sudo python3 rackthing_install.py               install, or update an older version
+  sudo python3 rackthing_install.py --uninstall   undo everything this installer changed
+  sudo python3 rackthing_install.py --check       show what it would do, change nothing
+  sudo python3 rackthing_install.py --no-autofix  install without the automatic re-apply service
 
 Unless --no-autofix is given, it keeps a copy of itself in /opt/carthing-rack-monitor and adds a small
 service that puts its changes back on its own: on the Car Thing at every boot (a kiosk update reboots
@@ -51,9 +51,9 @@ import shutil
 import subprocess
 import sys
 
-VERSION = '1.10.2'
-MARKER = f'# carthing-rack-monitor {VERSION}'
-MARKER_PREFIX = '# carthing-rack-monitor '
+VERSION = '1.11.0'
+MARKER = f'# rackthing {VERSION}'
+MARKER_PREFIXES = ('# rackthing ', '# carthing-rack-monitor ')  # the project's name before 1.11
 STOCK_SUFFIX = '.crm-stock'
 
 # superbird-debian-kiosk v2.0 / v2.0.1 (identical for these files)
@@ -380,7 +380,7 @@ HA_TOGGLE_METHOD = r'''    def crm_theme_default(self) -> str:
         return theme if theme in ('dark', 'light', 'original') else 'dark'
 
     def crm_theme_head(self) -> str:
-        # carthing-rack-monitor: apply this browser's saved theme (or the configured default) before drawing
+        # rackthing: apply this browser's saved theme (or the configured default) before drawing
         default = self.crm_theme_default()
         if default == 'original':
             return ''
@@ -389,7 +389,7 @@ HA_TOGGLE_METHOD = r'''    def crm_theme_default(self) -> str:
                 'document.documentElement.setAttribute("data-crm-theme",t);})();</script>')
 
     def crm_theme_switch(self) -> str:
-        # carthing-rack-monitor: light mode switch at the top right, remembered per browser
+        # rackthing: light mode switch at the top right, remembered per browser
         if self.crm_theme_default() == 'original':
             return ''
         return ('<div id="crm_theme_row">'
@@ -402,7 +402,7 @@ HA_TOGGLE_METHOD = r'''    def crm_theme_default(self) -> str:
                 'try{window.localStorage.setItem("crm_theme",t);}catch(e){}});})();</script>')
 
     def crm_add_ha_toggle(self, configform: str) -> str:
-        """carthing-rack-monitor: switch under the config tabs that hides the Home Assistant tabs.
+        """RackThing: switch under the config tabs that hides the Home Assistant tabs.
         Starts on when a Home Assistant token is set; each browser then remembers its own choice."""
         try:
             has_token = bool(str(self.config.get('ha_token') or '').strip())
@@ -450,7 +450,7 @@ HA_TOGGLE_METHOD = r'''    def crm_theme_default(self) -> str:
 THEME_CSS = '''
 
 CRM_THEME_CSS = \"\"\"
-/* carthing-rack-monitor themes: dark (default) and light */
+/* RackThing themes: dark (default) and light */
 :root {
   --crm-bg: #0e1319; --crm-panel: #161d26; --crm-panel2: #1d2631; --crm-border: #2b3746;
   --crm-text: #e3e9ef; --crm-muted: #8d9aa8; --crm-accent: #3fb68b; --crm-accent-dark: #0b1a14;
@@ -599,7 +599,7 @@ def patch_page_renderer(src: str) -> str:
 # ---------------------------------------------------------------------------------------------
 
 BUTTON_METHODS = r'''
-    # ---- carthing-rack-monitor: site buttons and browser control ----
+    # ---- RackThing: site buttons and browser control ----
 
     def cfg(self, key: str, default=None):
         """Config value, or default if this key doesn't exist (for example before the schema is patched)"""
@@ -757,7 +757,7 @@ BUTTON_METHODS = r'''
         except Exception as ex:
             self.log.warning(f'Back button failed: {ex}')
 
-    # ---- carthing-rack-monitor: rack display features (home button, knob wheel, home return, night schedule) ----
+    # ---- RackThing: rack display features (home button, knob wheel, home return, night schedule) ----
 
     def home_site(self) -> str:
         """The home page: the Browser URL, which the kiosk loads when it starts"""
@@ -1060,7 +1060,7 @@ BUTTON_METHODS = r'''
         site = str(self.cfg(f'site_button_{number}', '')).strip()
         scene = str(self.cfg(f'room_scene_{number}', '')).strip()
         if not site and scene.startswith(('http://', 'https://')):
-            site = scene  # URL left in the HA box (carthing-rack-monitor 0.1 setups)
+            site = scene  # URL left in the HA box (RackThing 0.1 setups)
         if site:
             if site.startswith(('http://', 'https://')):
                 self.open_site(site)
@@ -1189,7 +1189,7 @@ def patch_mod_buttons(src: str) -> str:
               'import time\nimport struct\nimport platform\nimport json\nimport os\nimport socket\nimport base64\n'
               'import subprocess\nimport threading\nimport urllib.request\nimport urllib.error\nimport urllib.parse\n', 'buttons imports')
     src = sub(src, "EVENT_SIZE = struct.calcsize(EVENT_FORMAT)\n",
-              "EVENT_SIZE = struct.calcsize(EVENT_FORMAT)\n\n# carthing-rack-monitor: draws the knob site wheel over the current page\nWHEEL_JS = r'''" + WHEEL_JS + "'''\n"
+              "EVENT_SIZE = struct.calcsize(EVENT_FORMAT)\n\n# rackthing: draws the knob site wheel over the current page\nWHEEL_JS = r'''" + WHEEL_JS + "'''\n"
               "# resolves once the frame has been painted (two animation frames later)\n"
               "WHEEL_FRAME = 'new Promise(function (done) { var out = __DRAW__; requestAnimationFrame(function () { requestAnimationFrame(function () { done(out); }); }); })'\n",
               'buttons wheel script')
@@ -1262,14 +1262,14 @@ def patch_mod_buttons(src: str) -> str:
 """ + BUTTON_METHODS, 'buttons call_scene')
     # listener: claim the devices so X (and so the page) doesn't also get them as keys; queue only real
     # presses and knob clicks; don't pause 0.1 s after each event
-    src = sub(src, 'from queue import Queue\n', 'from queue import Queue, Empty\nimport fcntl\nimport select\n\nEVIOCGRAB = 0x40044590  # carthing-rack-monitor: exclusive access to an input device\n', 'buttons queue import')
+    src = sub(src, 'from queue import Queue\n', 'from queue import Queue, Empty\nimport fcntl\nimport select\n\nEVIOCGRAB = 0x40044590  # rackthing: exclusive access to an input device\n', 'buttons queue import')
     src = sub(src, """        self.stopper = ThreadEvent()
         self.event_q: Queue[DeviceEvent] = Queue()
         self.threads: list[Thread] = []
 """, """        self.stopper = ThreadEvent()
         self.event_q: Queue[DeviceEvent] = Queue()
         self.threads: list[Thread] = []
-        self.grab = False  # carthing-rack-monitor: set by Buttons from 'Also send buttons to the page'
+        self.grab = False  # rackthing: set by Buttons from 'Also send buttons to the page'
 """, 'listener init')
     src = sub(src, """        while not self.stopper.is_set():
             while not self.event_q.empty():
@@ -1362,7 +1362,7 @@ def patch_mod_buttons(src: str) -> str:
 CHROMIUM_HELPER = """
 
 def crm_chromium_args(args: list, low_memory: bool) -> list:
-    \"\"\"carthing-rack-monitor: Chromium honours only the last --disable-features, and the kiosk passes two,
+    \"\"\"RackThing: Chromium honours only the last --disable-features, and the kiosk passes two,
     so merge them into one; in low memory mode add the flags that keep fewer pages and processes in memory\"\"\"
     features, kept = [], []
     for arg in args:
@@ -1383,7 +1383,7 @@ def patch_setup_backlight(src: str) -> str:
     first = src.index('\n') + 1
     src = src[:first] + MARKER + '\n' + src[first:]
     # checking the display state 5 times a second launches xset+grep+awk each time; once a second is enough
-    return sub(src, 'CHECK_TIME=0.2\n', 'CHECK_TIME=1  # carthing-rack-monitor: was 0.2\n', 'backlight poll')
+    return sub(src, 'CHECK_TIME=0.2\n', 'CHECK_TIME=1  # rackthing: was 0.2\n', 'backlight poll')
 
 
 def patch_mod_chromium(src: str) -> str:
@@ -1397,7 +1397,7 @@ def patch_mod_chromium(src: str) -> str:
                 f'--app={url}',
             ]
 """, """        else:
-            # carthing-rack-monitor: a small disk cache instead of none, so switching sites is quicker
+            # rackthing: a small disk cache instead of none, so switching sites is quicker
             cache_args = []
             try:
                 cache_mb = int(self.config.get('browser_cache_mb') or 0)
@@ -1480,8 +1480,9 @@ def installed_version(text):
     if not text:
         return None
     for line in text.splitlines()[:6]:
-        if line.startswith(MARKER_PREFIX):
-            return line[len(MARKER_PREFIX):].strip()
+        for prefix in MARKER_PREFIXES:
+            if line.startswith(prefix):
+                return line[len(prefix):].strip()
     return None
 
 
@@ -1571,11 +1572,11 @@ def current_is_replaceable(name: str, current: str, stock: str):
         return True, 'original'
     ver = installed_version(current)
     if ver:
-        return True, f'carthing-rack-monitor {ver}'
+        return True, f'RackThing {ver}'
     if name == 'page_renderer.py' and current == stock.replace(VIEWER_STOCK_LINE, VIEWER_V01_LINE, 1):
-        return True, 'carthing-rack-monitor 0.1 viewer patch'
+        return True, 'RackThing 0.1 viewer patch'
     if any(sig in current for sig in V01_SIGNATURES.get(name, [])):
-        return True, 'carthing-rack-monitor 0.1 patches'
+        return True, 'RackThing 0.1 patches'
     return False, 'changed by something else (a kiosk update to a newer version?)'
 
 
@@ -1599,7 +1600,7 @@ def write_atomic(path: str, text: str, mode_from: str = None):
 
 
 def install_files(folder: str, on_carthing: bool, check: bool, force: bool, restart: bool = True, autofix: bool = False) -> int:
-    print(f'carthing-rack-monitor {VERSION}: {"checking" if check else "installing"} in {folder}')
+    print(f'RackThing {VERSION}: {"checking" if check else "installing"} in {folder}')
     plan = {}
     renderer_was_landscape = False
     for name, patch in PATCHES.items():
@@ -1671,7 +1672,7 @@ def install_files(folder: str, on_carthing: bool, check: bool, force: bool, rest
 
 
 def uninstall_files(folder: str, on_carthing: bool, check: bool) -> int:
-    print(f'carthing-rack-monitor {VERSION}: {"checking uninstall" if check else "uninstalling"} in {folder}')
+    print(f'RackThing {VERSION}: {"checking uninstall" if check else "uninstalling"} in {folder}')
     restored = 0
     for name in PATCHES:
         path = os.path.join(folder, name)
@@ -1728,7 +1729,7 @@ def apply_rules():
 
 
 def host_install(check: bool, keep_devtools: bool, autofix: bool = False) -> int:
-    print(f'carthing-rack-monitor {VERSION}: {"checking" if check else "setting up"} the host Pi')
+    print(f'RackThing {VERSION}: {"checking" if check else "setting up"} the host Pi')
     status = 0
     # 1. port forwards
     rules = read(RULES_V4)
@@ -1782,7 +1783,7 @@ def host_install(check: bool, keep_devtools: bool, autofix: bool = False) -> int
 
 
 def host_uninstall(check: bool) -> int:
-    print(f'carthing-rack-monitor {VERSION}: {"checking uninstall" if check else "uninstalling"} on the host Pi')
+    print(f'RackThing {VERSION}: {"checking uninstall" if check else "uninstalling"} on the host Pi')
     remove_autofix(check)
     backup = RULES_V4 + '.crm-backup'
     if not os.path.exists(backup):
@@ -1804,6 +1805,8 @@ def host_uninstall(check: bool) -> int:
 # automatic re-apply after kiosk updates
 # ---------------------------------------------------------------------------------------------
 
+# These keep the project's old name (carthing-rack-monitor) on purpose: installs from before the rename
+# already use them, and renaming the services would need a systemd reload, which the Car Thing refuses.
 PERSIST_DIR = '/opt/carthing-rack-monitor'
 UNIT_DIR = '/etc/systemd/system'
 SETTINGS_FILE = 'settings.json'
@@ -2063,15 +2066,15 @@ def reapply(folder: str, on_carthing: bool) -> int:
     """Run by the auto re-apply service: do nothing if everything is already in place"""
     if on_carthing:
         if all(installed_version(read(os.path.join(folder, n))) == VERSION for n in PATCHES):
-            print(f'carthing-rack-monitor {VERSION}: kiosk changes in place')
+            print(f'RackThing {VERSION}: kiosk changes in place')
             return 0
-        print(f'carthing-rack-monitor {VERSION}: kiosk changes missing (kiosk update?), putting them back')
+        print(f'RackThing {VERSION}: kiosk changes missing (kiosk update?), putting them back')
         return install_files(folder, True, False, False, restart=kiosk_is_running(), autofix=False)
     return host_install(False, bool(saved_settings().get('keep_devtools')), autofix=False)
 
 
 def main():
-    ap = argparse.ArgumentParser(description='carthing-rack-monitor installer: run it on the Car Thing and on the host Pi')
+    ap = argparse.ArgumentParser(description='RackThing installer: run it on the Car Thing and on the host Pi')
     ap.add_argument('--uninstall', action='store_true', help='undo what this installer changed')
     ap.add_argument('--check', action='store_true', help='show what would happen, change nothing')
     ap.add_argument('--keep-devtools', action='store_true', help='host: keep the LAN forward to Chromium DevTools (port 9223)')

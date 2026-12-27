@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.0 (2026-12-26)
+- The project is now called **RackThing** (it was carthing-rack-monitor). The installer is
+  `installer/rackthing_install.py`
+- Upgrading from carthing-rack-monitor works as usual: the installer still recognises its old marker line, and keeps
+  the old names for its service files and its saved copy in `/opt/carthing-rack-monitor`
+
 ## 1.10.2 (2026-12-26)
 - Fix: on the Car Thing, systemd refuses to reload (its kernel reports the size-unlimited `/run` as 0 bytes free),
   so the installer printed four "Failed to reload daemon" errors and, on a fresh install, zram didn't start until a

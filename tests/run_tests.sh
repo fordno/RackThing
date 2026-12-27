@@ -18,7 +18,7 @@ if git rev-parse -q --verify v0.1.0 > /dev/null; then
   done
 fi
 cp -r "$UP" "$T/scripts"
-python3 -I -c "import importlib.util,sys; s=importlib.util.spec_from_file_location('crm','installer/crm_install.py'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); sys.exit(m.install_files(sys.argv[1], False, False, False))" "$T/scripts" > /dev/null
+python3 -I -c "import importlib.util,sys; s=importlib.util.spec_from_file_location('crm','installer/rackthing_install.py'); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); sys.exit(m.install_files(sys.argv[1], False, False, False))" "$T/scripts" > /dev/null
 python3 -I tests/test_kiosk.py "$T/scripts"
-python3 -I tests/test_installer.py "$UP" installer/crm_install.py "$OLD" "$OLDP"
+python3 -I tests/test_installer.py "$UP" installer/rackthing_install.py "$OLD" "$OLDP"
 echo "All tests passed."
