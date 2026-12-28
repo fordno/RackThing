@@ -559,6 +559,24 @@ assert "url: str = crm_home_url(self.config)" in src
 ns = {}; exec(src[src.index('def crm_home_url'):src.index('def crm_chromium_args')], ns)
 cfg.set('url', 'http://dash.lan/')
 cfg.set('home_page', 'status'); assert ns['crm_home_url'](cfg) == 'http://localhost/status'
+# the screen is blacked out around setup_display.sh (its depth switch showed the boot logo in odd colors)
+i = src.index("cs_script = Path('/scripts/setup_display.sh')")
+assert src.index('crm_blank_screen()', i) < src.index('subprocess.run(cs_script', i) < src.index('crm_blank_screen()', src.index('subprocess.run(cs_script', i))
+class FakeFB:  # like the kernel's framebuffer: full -> ENOSPC
+    def __init__(s, size): s.mem = bytearray(b'\xab' * size); s.pos = 0
+    def __enter__(s): return s
+    def __exit__(s, *a): return False
+    def write(s, data):
+        if s.pos >= len(s.mem): raise OSError(28, 'No space left on device')
+        n = min(len(data), len(s.mem) - s.pos); s.mem[s.pos:s.pos + n] = data[:n]; s.pos += n; return n
+fb = FakeFB(480 * 800 * 4 + 1000); opened = []
+ns['open'] = lambda path, *a, **k: opened.append(path) or fb
+ns['crm_blank_screen']()
+assert opened == ['/dev/fb0'] and fb.mem == bytearray(len(fb.mem)), 'every byte zeroed'
+class EndlessFB(FakeFB):
+    def write(s, data): return len(data)  # never says it's full
+fb = EndlessFB(0); ns['open'] = lambda path, *a, **k: fb; ns['crm_blank_screen']()  # returns: capped
+ns['open'] = lambda path, *a, **k: (_ for _ in ()).throw(PermissionError(13, 'denied')); ns['crm_blank_screen']()  # no framebuffer: fine
 cfg.set('home_page', 'url'); assert ns['crm_home_url'](cfg) == 'http://dash.lan/'
 # saving the Browser URL or Home page sends Chromium to the home page, not always the Browser URL
 ws_src = open(os.path.join(SCRIPTS, 'mod_webserver.py')).read()

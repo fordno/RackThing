@@ -3031,6 +3031,22 @@ def crm_home_url(config) -> str:
     return 'http://localhost/status'
 
 
+def crm_blank_screen():
+    # Black out the framebuffer. setup_display.sh switches it from the bootloader's 16-bit picture to 32-bit
+    # without clearing it, so the boot logo's pixels were read in the new format and flashed odd colors
+    try:
+        with open('/dev/fb0', 'r+b', buffering=0) as fb:
+            chunk = bytes(65536)
+            for _ in range(512):  # at most 32 MB; the Car Thing's is 1.5 MB
+                try:
+                    if not fb.write(chunk):
+                        break
+                except OSError:  # the end of the framebuffer
+                    break
+    except OSError:
+        pass
+
+
 def crm_chromium_args(args: list, low_memory: bool) -> list:
     \"\"\"RackThing: Chromium honours only the last --disable-features, and the kiosk passes two,
     so merge them into one; in low memory mode add the flags that keep fewer pages and processes in memory\"\"\"
@@ -3095,6 +3111,15 @@ def patch_mod_chromium(src: str) -> str:
             chromium_args = crm_chromium_args(chromium_args, low_memory)
 """, 'chromium cache')
     src = sub(src, "from mod_common import ModService\n", "from mod_common import ModService\n" + CHROMIUM_HELPER, 'chromium helper')
+    src = sub(src, """        cs_script = Path('/scripts/setup_display.sh')
+        if cs_script.is_file():
+            subprocess.run(cs_script, check=False)
+""", """        cs_script = Path('/scripts/setup_display.sh')
+        if cs_script.is_file():
+            crm_blank_screen()  # rackthing: no leftover boot logo pixels when the depth changes
+            subprocess.run(cs_script, check=False)
+            crm_blank_screen()
+""", 'chromium blank screen')
     src = sub(src, "        url: str = self.config.get('url')\n",
               "        url: str = crm_home_url(self.config)  # rackthing: the status board, unless set otherwise\n", 'chromium start page')
     return src
