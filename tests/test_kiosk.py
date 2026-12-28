@@ -559,9 +559,9 @@ assert "url: str = crm_home_url(self.config)" in src
 ns = {}; exec(src[src.index('def crm_home_url'):src.index('def crm_chromium_args')], ns)
 cfg.set('url', 'http://dash.lan/')
 cfg.set('home_page', 'status'); assert ns['crm_home_url'](cfg) == 'http://localhost/status'
-# the screen is blacked out around setup_display.sh (its depth switch showed the boot logo in odd colors)
-i = src.index("cs_script = Path('/scripts/setup_display.sh')")
-assert src.index('crm_blank_screen()', i) < src.index('subprocess.run(cs_script', i) < src.index('crm_blank_screen()', src.index('subprocess.run(cs_script', i))
+# start-up: the backlight is held off while setup_display.sh resets the display (the panel flashed purple)
+assert "crm_display_setup(cs_script)  # rackthing" in src and 'crm_blank_screen()  # rackthing' not in src
+import pathlib, subprocess as _sp
 class FakeFB:  # like the kernel's framebuffer: full -> ENOSPC
     def __init__(s, size): s.mem = bytearray(b'\xab' * size); s.pos = 0
     def __enter__(s): return s
@@ -569,14 +569,51 @@ class FakeFB:  # like the kernel's framebuffer: full -> ENOSPC
     def write(s, data):
         if s.pos >= len(s.mem): raise OSError(28, 'No space left on device')
         n = min(len(data), len(s.mem) - s.pos); s.mem[s.pos:s.pos + n] = data[:n]; s.pos += n; return n
-fb = FakeFB(480 * 800 * 4 + 1000); opened = []
-ns['open'] = lambda path, *a, **k: opened.append(path) or fb
-ns['crm_blank_screen']()
-assert opened == ['/dev/fb0'] and fb.mem == bytearray(len(fb.mem)), 'every byte zeroed'
+class FakeFile:
+    def __init__(s, path, log): s.path = path; s.log = log
+    def __enter__(s): return s
+    def __exit__(s, *a): return False
+    def write(s, text): s.log.append(('write', s.path, text))
+    def __iter__(s): return iter(['BRIGHTNESS="31"\n'])
+events = []; fb = FakeFB(480 * 800 * 4)
+def fake_open(path, mode='r', *a, **k):
+    if path == '/dev/fb0': events.append(('blank',)); return fb
+    if path == '/etc/kiosk/config.sh': return FakeFile(path, events)
+    return FakeFile(path, events)
+script = os.path.join(tempfile.mkdtemp(), 'setup_display.sh')
+open(script, 'w').write('#!/bin/bash\nfbset -fb /dev/fb0 -g 480 800 480 800 32\necho 0x10001 > /sys/class/graphics/fb0/free_scale\n'
+                        '# make sure backlight is on\necho 100 > /sys/devices/platform/backlight/backlight/aml-bl/brightness\n')
+fake_sp = types.SimpleNamespace(run=lambda cmd, **k: events.append(('run', cmd, k.get('input'))))
+ns.update(open=fake_open, Path=pathlib.Path, subprocess=fake_sp, os=types.SimpleNamespace(remove=lambda p: events.append(('remove', p))),
+          time=types.SimpleNamespace(sleep=lambda t: events.append(('sleep', t))))
+ns['crm_display_setup'](pathlib.Path(script))
+kinds = [e[0] if e[0] != 'write' else ('hold' if e[1] == ns['CRM_BACKLIGHT_HOLD'] else 'backlight ' + e[2]) for e in events]
+assert kinds == ['hold', 'backlight 0', 'run', 'blank', 'sleep', 'remove', 'backlight 31'], kinds
+ran = [e for e in events if e[0] == 'run'][0]
+assert ran[1] == ['bash', '-s'] and 'fbset' in ran[2] and 'free_scale' in ran[2] and 'aml-bl' not in ran[2], 'the script, minus its backlight-on line'
+assert fb.mem == bytearray(len(fb.mem)), 'picture blacked out'
+# the backlight comes back on even if the setup fails
+events.clear(); fake_sp.run = lambda cmd, **k: (_ for _ in ()).throw(RuntimeError('boom'))
+try: ns['crm_display_setup'](pathlib.Path(script))
+except RuntimeError: pass
+assert events[-1] == ('write', ns['CRM_BACKLIGHT'], '31') and ('remove', ns['CRM_BACKLIGHT_HOLD']) in events
 class EndlessFB(FakeFB):
     def write(s, data): return len(data)  # never says it's full
 fb = EndlessFB(0); ns['open'] = lambda path, *a, **k: fb; ns['crm_blank_screen']()  # returns: capped
 ns['open'] = lambda path, *a, **k: (_ for _ in ()).throw(PermissionError(13, 'denied')); ns['crm_blank_screen']()  # no framebuffer: fine
+assert ns['crm_brightness']() == '100', 'no config.sh: the backlight script default'
+# the backlight service: off while a fresh hold exists, normal without one or with a stale one
+bl_src = open(os.path.join(SCRIPTS, 'setup_backlight.sh')).read()
+tmp = tempfile.mkdtemp(); bl_file = os.path.join(tmp, 'brightness'); hold = os.path.join(tmp, 'hold')
+one = (bl_src.replace('/sys/devices/platform/backlight/backlight/aml-bl/brightness', bl_file).replace('/run/crm-backlight-hold', hold)
+       .replace('while :;do', 'for _once in 1; do').replace('CHECK_TIME=1', 'CHECK_TIME=0').replace('/etc/kiosk/config.sh', os.path.join(tmp, 'none.sh')))
+one = one[:one.index('# try to leave backlight on')]  # one pass of the loop, without the line after it
+def tick():
+    # Popen: earlier tests replace subprocess.run with a fake ping
+    assert _sp.Popen(['bash', '-c', one], stdout=_sp.DEVNULL, stderr=_sp.DEVNULL).wait() == 0; return open(bl_file).read().strip()
+assert tick() == '100', 'no hold: normal brightness'
+open(hold, 'w').close(); assert tick() == '0', 'fresh hold: off'
+old = _time_mod.time() - 30; os.utime(hold, (old, old)); assert tick() == '100', 'stale hold ignored'
 cfg.set('home_page', 'url'); assert ns['crm_home_url'](cfg) == 'http://dash.lan/'
 # saving the Browser URL or Home page sends Chromium to the home page, not always the Browser URL
 ws_src = open(os.path.join(SCRIPTS, 'mod_webserver.py')).read()

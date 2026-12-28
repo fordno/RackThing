@@ -3031,9 +3031,62 @@ def crm_home_url(config) -> str:
     return 'http://localhost/status'
 
 
+CRM_BACKLIGHT = '/sys/devices/platform/backlight/backlight/aml-bl/brightness'
+CRM_BACKLIGHT_HOLD = '/run/crm-backlight-hold'
+
+
+def crm_write(path: str, text: str) -> bool:
+    try:
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text)
+        return True
+    except OSError:
+        return False
+
+
+def crm_brightness() -> str:
+    # what the backlight service writes when the screen is on (the kiosk's own translated value)
+    try:
+        with open('/etc/kiosk/config.sh', encoding='utf-8') as f:
+            for line in f:
+                if line.startswith('BRIGHTNESS='):
+                    value = line.split('=', 1)[1].strip().strip('"')
+                    if value.isdigit():
+                        return value
+    except OSError:
+        pass
+    return '100'
+
+
+def crm_display_setup(script):
+    # setup_display.sh resets the display's scaler. For a moment the panel gets no picture and, with the
+    # backlight on, washes to static and purple. So: backlight off (the backlight service honours the hold),
+    # the script without its own "backlight on" line, a black picture, a moment to settle, backlight back on
+    held = crm_write(CRM_BACKLIGHT_HOLD, '')
+    crm_write(CRM_BACKLIGHT, '0')
+    try:
+        try:
+            text = Path(script).read_text(encoding='utf-8')
+        except OSError:
+            text = None
+        if text is None:
+            subprocess.run(script, check=False)
+        else:
+            lines = [line for line in text.splitlines() if 'aml-bl/brightness' not in line]
+            subprocess.run(['bash', '-s'], input='\\n'.join(lines) + '\\n', text=True, check=False)
+        crm_blank_screen()
+        time.sleep(0.5)
+    finally:
+        if held:
+            try:
+                os.remove(CRM_BACKLIGHT_HOLD)
+            except OSError:
+                pass
+        crm_write(CRM_BACKLIGHT, crm_brightness())
+
+
 def crm_blank_screen():
-    # Black out the framebuffer. setup_display.sh switches it from the bootloader's 16-bit picture to 32-bit
-    # without clearing it, so the boot logo's pixels were read in the new format and flashed odd colors
+    # Black out the framebuffer: after setup_display.sh it still holds the boot logo, read in the new 32-bit format
     try:
         with open('/dev/fb0', 'r+b', buffering=0) as fb:
             chunk = bytes(65536)
@@ -3069,7 +3122,15 @@ def patch_setup_backlight(src: str) -> str:
     first = src.index('\n') + 1
     src = src[:first] + MARKER + '\n' + src[first:]
     # checking the display state 5 times a second launches xset+grep+awk each time; once a second is enough
-    return sub(src, 'CHECK_TIME=0.2\n', 'CHECK_TIME=1  # rackthing: was 0.2\n', 'backlight poll')
+    src = sub(src, 'CHECK_TIME=0.2\n', 'CHECK_TIME=1  # rackthing: was 0.2\n', 'backlight poll')
+    # the kiosk holds the backlight off while it resets the display (the panel flashes otherwise); a hold
+    # older than 20 seconds is ignored, so a crash can't leave the screen dark
+    return sub(src, '''	if [ "$DISPLAY_STATUS" == "Off" ]; then
+''', '''	HOLD=/run/crm-backlight-hold
+	if [ -e "$HOLD" ] && [ $(( $(date +%s) - $(stat -c %Y "$HOLD" 2>/dev/null || echo 0) )) -lt 20 ]; then
+		echo 0 > $BACKLIGHT  # rackthing: the kiosk is resetting the display
+	elif [ "$DISPLAY_STATUS" == "Off" ]; then
+''', 'backlight hold')
 
 
 def patch_mod_chromium(src: str) -> str:
@@ -3116,10 +3177,8 @@ def patch_mod_chromium(src: str) -> str:
             subprocess.run(cs_script, check=False)
 """, """        cs_script = Path('/scripts/setup_display.sh')
         if cs_script.is_file():
-            crm_blank_screen()  # rackthing: no leftover boot logo pixels when the depth changes
-            subprocess.run(cs_script, check=False)
-            crm_blank_screen()
-""", 'chromium blank screen')
+            crm_display_setup(cs_script)  # rackthing: backlight off while the display resets (no flash at start)
+""", 'chromium display setup')
     src = sub(src, "        url: str = self.config.get('url')\n",
               "        url: str = crm_home_url(self.config)  # rackthing: the status board, unless set otherwise\n", 'chromium start page')
     return src
