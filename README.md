@@ -191,6 +191,7 @@ each update.
 | [`docs/host-setup.md`](docs/host-setup.md) | Setting up the Pi Zero 2 W host (Bullseye), Wi-Fi, Ethernet HAT |
 | [`docs/troubleshooting.md`](docs/troubleshooting.md) | Every problem hit along the way and its fix |
 | [`tests/`](tests/) | Installer and kiosk tests against the real upstream kiosk code |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branches (`main` is the latest release, `staging` is testing), versions, running the tests |
 
 ## Credits and license
 
