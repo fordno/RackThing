@@ -9,6 +9,8 @@
   while that happens (the backlight service honours the hold, for at most 20 seconds), and the picture is black
   when it comes back on
 - The installer's own description is up to date with 1.15.0's config page
+- The RackThing wordmark uses one font everywhere: Inter ExtraBold, as on the boot logo. The config page carries
+  just the wordmark's letters (under 2 KB), so it looks the same on every computer; the README banner is redrawn
 
 ## 1.15.0 (2026-12-27)
 - **Redesigned config page.** The Car Thing is on the left: a bigger live view of its screen inside a drawing of

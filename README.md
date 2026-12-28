@@ -198,6 +198,7 @@ each update.
 - Flashing tool: [ThingLabsOSS/superbird-tool](https://github.com/thinglabsoss/superbird-tool), fork of bishopdynamics/superbird-tool
 - Scripts and docs in this repo: MIT (see [`LICENSE`](LICENSE))
 - Faceplate design (on Printables and MakerWorld): CC BY-NC 4.0, an original design by fordno
+- Wordmark font: [Inter](https://github.com/rsms/inter) ExtraBold, SIL Open Font License 1.1 (the config page carries only the wordmark's letters)
 
 **How this was made:** The faceplate is my own design in Fusion 360. The installer and
 documentation were written with help from Claude (Anthropic) and tested by me on the actual

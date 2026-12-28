@@ -482,6 +482,10 @@ def patch_config_schema(src: str) -> str:
 # ---------------------------------------------------------------------------------------------
 
 PAGE_CSS = r'''/* RackThing config page: dark (default) and light */
+/* The wordmark's font: Inter ExtraBold, only the letters of "RackThing" (the same as the boot logo).
+   Inter: Copyright 2016-2023 The Inter Project Authors (https://github.com/rsms/inter), SIL Open Font License 1.1 */
+@font-face { font-family: "RackThing Wordmark"; font-weight: 800; font-display: block;
+  src: url(data:font/woff2;base64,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) format("woff2"); }
 :root {
   --bg: #0e1319; --bar: #121921; --card: #161d26; --raise: #1d2631; --field: #0e1319; --seg: #2b3746;
   --line: #2b3746; --line2: #222c38; --text: #e3e9ef; --muted: #8d9aa8; --soft: #a9b5c2;
@@ -513,7 +517,8 @@ button, input, select { font: inherit; }
 /* top bar */
 .top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 28px; background: var(--bar);
   border-bottom: 1px solid var(--line); }
-.brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 700; font-size: 17px; }
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; }
+.brand b { font-family: "RackThing Wordmark", system-ui, sans-serif; font-weight: 800; font-size: 19px; letter-spacing: -0.02em; }
 .brand b span { color: var(--accent); }
 .host { color: var(--muted); }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }

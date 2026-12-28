@@ -111,6 +111,11 @@ assert frame.startswith('<!DOCTYPE html>') and 'data-crm-theme' in frame and 'id
 assert 'id="device_name"' in frame and 'id="page_overlay"' in frame and '/script.js' in frame and 'config_entrypoint();' in frame
 assert page_renderer.CRM_JS in frame and 'RackThing ' + page_renderer.RACKTHING_VERSION in frame
 css = pr.get_web_css(None).text; assert 'html[data-crm-theme="light"]' in css and '.savebar' in css
+# the wordmark's font travels with the page (Inter ExtraBold, only its letters), with its license note
+import base64 as _b64
+font_b64 = re.search(r'url\(data:font/woff2;base64,([A-Za-z0-9+/=]+)\)', css).group(1)
+assert _b64.b64decode(font_b64)[:4] == b'wOF2' and len(font_b64) < 4000, 'a small WOFF2'
+assert 'SIL Open Font License' in css and '"RackThing Wordmark"' in css and 'font-weight: 800' in css
 links = pr.render_pagelinks(); assert 'Browser DevTools' not in links and 'service=Kiosk' in links, 'DevTools link hidden by default'
 cfg.set('show_devtools_link', True); assert 'Browser DevTools' in pr.render_pagelinks(); cfg.set('show_devtools_link', False)
 pr.get_content_log = lambda svc: 'ERROR <b>bold</b> & more\n'
